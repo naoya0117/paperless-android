@@ -1,6 +1,6 @@
 # リリース手順
 
-paperless-android を公開するときの手順です。開発は Gitea で行い、GitHub
+paperless-android を公開するときの手順です。開発は [Origin](https://origin.cursor.com) で行い、GitHub
 （[naoya0117/paperless-android](https://github.com/naoya0117/paperless-android)）はミラーです。
 F-Droid は GitHub のミラーからソースを取得してビルドします。
 
@@ -116,7 +116,8 @@ pbpaste | base64 -D | cmp - ~/keys/paperless-android-release.jks && echo OK
   末尾に比較リンク（`[x.y.z]: https://…/compare/…`）を置く場合はそれも更新します。
 - F-Droid 用の変更履歴 `fastlane/metadata/android/{en-US,ja-JP}/changelogs/<versionCode>.txt` を追加します
   （500 文字以内）。
-- 以上を Issue → PR で main にマージします。
+- 以上を Issue → PR にまとめます。**この時点ではマージしません。**
+  [6](#6-タグと公開)でマージした時点でタグが打たれ、リリースのビルドが始まります。
 
 ## 3. リリースビルド
 
@@ -248,16 +249,24 @@ adb shell am broadcast -a com.android.systemui.demo -e command exit
 
 [4](#4-実機での確認) の確認が済んでから行います。その前に、次を確かめます。
 
-- [ ] main で `./gradlew build`（テスト・Lint・ktlint・ライセンス表示の検査）が通る（CI の main の結果でもよい）
-- [ ] `gradle.properties` の `paperless.versionName` がタグ名（`v` を除く）と一致する
+- [ ] [2](#2-バージョンと変更履歴) の PR で CircleCI（テスト・Lint・ktlint・ライセンス表示の検査）が通っている
+- [ ] `gradle.properties` の `paperless.versionName` と `paperless.versionCode` が対応している
+  （`versionCode = major * 10000 + minor * 100 + patch`。CircleCI も同じ検査をします）
 - [ ] `gradle/gradle-daemon-jvm.properties` がリポジトリにない（ホストの Android Studio が書き込むことがある。
   JDK 25 を要求するため、F-Droid のビルドサーバーで失敗する）
 
-タグはミラーにも公開され、F-Droid の更新のきっかけになるため、
+タグは F-Droid の更新のきっかけになるため、
 **付けたタグは動かしません**（間違えたら次のパッチバージョンを出します）。
 
-タグを付けて Gitea に push し、GitHub のミラーへも main とタグを手動で push します（`github` は GitHub のミラーを指す
-リモートの名前です。違う名前なら置き換えます。`git remote -v` で確認できます）。
+[2](#2-バージョンと変更履歴) の PR を Origin でマージします。
+マージすると CircleCI（`.circleci/config.yml` の `sync-github`）が次を行います。
+
+1. `versionName` と `versionCode` の対応を確かめる
+2. main を GitHub のミラーへ push する
+3. `vx.y.z` が GitHub になければタグを作って push する（既にあれば main の同期だけ行う）
+
+CircleCI が使えないときは、同じことを手元から行えます（`github` は GitHub のミラーを指すリモートの名前です。
+`git remote -v` で確認できます）。
 
 ```bash
 git switch main && git pull --ff-only
@@ -267,7 +276,7 @@ git push github main v0.1.0
 ```
 
 GitHub にタグが届くと、GitHub Actions の Release（`.github/workflows/release.yml`）が次を行います
-（Gitea では動きません）。
+（Origin では動きません）。
 
 1. タグと `paperless.versionName` が一致すること、`CHANGELOG.md` に `## [x.y.z]` の節があることを確かめる
 2. Secrets の鍵で署名したリリースの APK をビルドし、署名の証明書が `SIGNING_CERT_SHA256` と一致することを確かめる
@@ -310,7 +319,7 @@ F-Droid は自前のサーバーでソースからビルドします。署名は
 - [ ] 依存関係がすべて自由なソフトウェアで、Google Play Services / Firebase などを含まない
 - [ ] `./gradlew :app:assembleRelease` が署名の設定なしで通る
 - [ ] Gradle のファイルのリポジトリが `google()` と `mavenCentral()` だけ（F-Droid の検査は知らないリポジトリを拒否する。
-  CI で使う Maven Central のミラーは `.gitea/workflows/ci.yml` の初期化スクリプトで追加している）
+  CI で使う Maven Central のミラーは `.circleci/config.yml` の初期化スクリプトで追加している）
 - [ ] `fastlane/metadata/android/` のタイトル・説明・アイコン・スクリーンショット・変更履歴が揃っている
 - [ ] 反機能（Anti-Features）：なし。ユーザーが指定したサーバーとだけ通信し、追跡はない
 - [ ] versionCode を `gradle.properties` から読み取れる（下記）

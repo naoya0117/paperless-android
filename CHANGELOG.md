@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Development moved from the author's Gitea server to [Origin](https://origin.cursor.com): pull requests,
+  reviews and CI are there, CI runs on CircleCI (`.circleci/config.yml`) instead of Gitea Actions, and merging to
+  `main` pushes `main` and a new release tag to the GitHub mirror, where the release is still built and published
+
 ## [0.3.0] - 2026-11-17
 
 ### Added

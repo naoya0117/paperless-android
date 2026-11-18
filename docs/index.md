@@ -74,8 +74,10 @@ repositories, the release build is unsigned without a key, and the store texts a
 
 ## About the repository
 
-Development (issues, reviews and CI) takes place on the author's own Gitea server; the repository on GitHub is a
-**mirror** that the changes are pushed to, and it is where the releases are published.
+Development (pull requests, reviews and CI) takes place on the author's repository on
+[Origin](https://origin.cursor.com); the repository on GitHub is a **mirror** that `main` and the release tags
+are pushed to, and it is where the releases are published. Issues and pull requests are welcome on GitHub; a
+pull request is brought over to Origin by the author, so it is merged there rather than on GitHub.
 
 ### Layout
 
