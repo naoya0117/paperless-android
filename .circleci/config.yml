@@ -1,0 +1,195 @@
+# Development CI on Origin, and the push that publishes a release to the GitHub mirror.
+#
+# build       runs on every pull request and on main.
+# sync-github runs on main after build passes: it pushes main to the GitHub mirror and, when
+#             gradle.properties names a version that has no tag there yet, pushes that tag.
+#             The tag starts .github/workflows/release.yml, which builds the signed APK and
+#             creates a draft release. See docs/release.md.
+#
+# Setup:
+#   - Install the CircleCI app into the Origin codebase and create the project with this file's
+#     path. One trigger is enough: "PR opened or pushed to, default branch and tag pushes".
+#   - Origin checkout credentials only reach this repository, so pushing to GitHub needs its own
+#     key: add a deploy key with write access to the GitHub repository, register its private half
+#     with this project, and put its fingerprint in the add_ssh_keys step below.
+#
+# The deploy key is a project SSH key, so any job that calls add_ssh_keys can read it, and a pull
+# request can change this file. Only people with write access to the Origin repository can open a
+# pull request here, so today that is the author alone. Before giving anyone else write access, move
+# the key into a restricted context, or drop sync-github and push the tag by hand (docs/release.md
+# keeps that path).
+version: 2.1
+
+jobs:
+  build:
+    docker:
+      # Ships OpenJDK 21 as the default JVM, platforms;android-37.0 and build-tools;36.0.0,
+      # so no sdkmanager step is needed.
+      - image: cimg/android:2026.11.2
+    # 4 vCPU / 8 GB. The Gradle daemon was OOM-killed on the old self-hosted runner during
+    # R8 / Lint; this leaves room without the single-worker workarounds that cost.
+    resource_class: large
+    environment:
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+    steps:
+      - checkout
+
+      - restore_cache:
+          keys:
+            - gradle-v1-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "gradle/libs.versions.toml" }}
+            - gradle-v1-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-
+
+      - run:
+          name: Validate Gradle wrapper
+          command: |
+            set -euo pipefail
+            version="$(sed -n 's#.*/gradle-\(.*\)-bin\.zip#\1#p' gradle/wrapper/gradle-wrapper.properties)"
+            expected="$(curl -sSL --fail --retry 3 "https://services.gradle.org/distributions/gradle-${version}-wrapper.jar.sha256")"
+            echo "${expected}  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
+
+      - run:
+          name: Configure Gradle
+          command: |
+            mkdir -p ~/.gradle
+            cat >> ~/.gradle/gradle.properties \<<'PROPS'
+            org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
+            PROPS
+
+      # Robolectric's Android jars and its native runtime are large (150 MB or more each), and Maven Central
+      # rate-limits shared CI addresses for them (HTTP 429). Google's mirror of Maven Central serves the same
+      # artifacts. Added here rather than in settings.gradle.kts: F-Droid's scanner rejects repositories it does
+      # not know.
+      - run:
+          name: Fetch Robolectric's large jars from a mirror
+          command: |
+            mkdir -p ~/.gradle/init.d
+            cat > ~/.gradle/init.d/robolectric-mirror.init.gradle.kts \<<'INIT'
+            settingsEvaluated {
+                dependencyResolutionManagement.repositories {
+                    exclusiveContent {
+                        forRepository {
+                            maven("https://maven-central.storage-download.googleapis.com/maven2/") {
+                                name = "MavenCentralGoogleMirror"
+                            }
+                        }
+                        filter {
+                            includeModule("org.robolectric", "android-all-instrumented")
+                            includeModule("org.robolectric", "nativeruntime-dist-compat")
+                        }
+                    }
+                }
+            }
+            INIT
+
+      - run:
+          name: Debug build
+          command: ./gradlew assembleDebug --console=plain
+
+      - run:
+          name: Unit tests
+          command: ./gradlew test --console=plain
+
+      - run:
+          name: Release build
+          command: ./gradlew assembleRelease --console=plain
+
+      # `build` = assemble + check (Lint, ktlint); the earlier outputs are up to date.
+      - run:
+          name: Lint and remaining checks
+          command: ./gradlew build --console=plain
+
+      - run:
+          name: Collect test results
+          when: always
+          command: |
+            mkdir -p ~/test-results/junit
+            find . -path '*/build/test-results/*' -name '*.xml' -exec cp {} ~/test-results/junit/ \;
+
+      - store_test_results:
+          path: ~/test-results
+
+      - run:
+          name: Collect reports
+          when: on_fail
+          command: |
+            mkdir -p ~/reports
+            find . -path '*/build/reports/*' -type f -exec cp --parents {} ~/reports/ \;
+
+      - store_artifacts:
+          path: ~/reports
+
+      - save_cache:
+          key: gradle-v1-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "gradle/libs.versions.toml" }}
+          paths:
+            - ~/.gradle/caches
+            - ~/.gradle/wrapper
+
+  sync-github:
+    docker:
+      - image: cimg/base:current
+    steps:
+      - checkout
+
+      - add_ssh_keys:
+          fingerprints:
+            # The deploy key with write access to github.com/naoya0117/paperless-android.
+            - "SHA256:Ve3gzpDzlOkSrzWbjU6WmvYXXG4fOMk5OEWtsJYA1SA"
+
+      - run:
+          name: Push main to the GitHub mirror, and the release tag when it is new
+          command: |
+            set -euo pipefail
+
+            version="$(sed -n 's/^paperless\.versionName=//p' gradle.properties | tr -d '[:space:]')"
+            code="$(sed -n 's/^paperless\.versionCode=//p' gradle.properties | tr -d '[:space:]')"
+            if [ -z "${version}" ] || [ -z "${code}" ]; then
+              echo "gradle.properties から versionName / versionCode を読み取れませんでした" >&2
+              exit 1
+            fi
+
+            # F-Droid's update check reads versionCode, so a mismatch would ship a tag nothing updates to.
+            major="${version%%.*}"
+            rest="${version#*.}"
+            minor="${rest%%.*}"
+            patch="${rest#*.}"
+            expected=$(( major * 10000 + minor * 100 + patch ))
+            if [ "${code}" != "${expected}" ]; then
+              echo "versionCode (${code}) が versionName (${version}) と一致しません。期待値は ${expected} です" >&2
+              exit 1
+            fi
+
+            tag="v${version}"
+
+            # github.com's published Ed25519 host key (api.github.com/meta), pinned rather than trusted on
+            # first use. If GitHub rotates it, this job fails loudly; take the new key from that endpoint.
+            mkdir -p ~/.ssh
+            echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > ~/.ssh/known_hosts
+            git remote add github git@github.com:naoya0117/paperless-android.git
+            git fetch --unshallow origin 2>/dev/null || true
+
+            git push github "HEAD:refs/heads/main"
+
+            if git ls-remote --exit-code --tags github "refs/tags/${tag}" >/dev/null 2>&1; then
+              echo "${tag} は既に GitHub にあります。main の同期だけ行いました。"
+              exit 0
+            fi
+
+            git tag -a "${tag}" -m "paperless-android ${version}"
+            git push github "refs/tags/${tag}"
+
+            if git push origin "refs/tags/${tag}"; then
+              echo "Origin にもタグを push しました。"
+            else
+              echo "警告: Origin へのタグの push に失敗しました。手元から 'git push origin ${tag}' を実行してください。" >&2
+            fi
+
+workflows:
+  ci:
+    jobs:
+      - build
+      - sync-github:
+          requires:
+            - build
+          filters:
+            branches:
+              only: main
