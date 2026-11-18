@@ -8,8 +8,7 @@ An Android client for [Paperless-ngx](https://github.com/paperless-ngx/paperless
 > ([naoya0117/paperless-android](https://github.com/naoya0117/paperless-android)) is a **mirror**, and it is
 > where the releases are published. Development (pull requests, reviews and CI) takes place on the author's
 > repository on [Origin](https://origin.cursor.com), and `main` and the release tags are pushed to GitHub from
-> there. Issues and pull requests are welcome here, on GitHub; a pull request is brought over to Origin by the
-> author, so it is merged there rather than on GitHub.
+> there. Issues are welcome here, on GitHub.
 >
 > [`docs/index.md`](docs/index.md) describes the app and the repository on one page (it can also be published
 > with GitHub Pages).

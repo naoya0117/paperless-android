@@ -67,7 +67,7 @@ F-Droid のアプリは F-Droid がビルドして署名するため、掲載さ
 
 開発（PR・レビュー・CI）は作者の [Origin](https://origin.cursor.com) のリポジトリで行っています。
 GitHub のリポジトリは main とリリースのタグを push している**ミラー**で、リリースの公開先でもあります。
-Issue と PR は GitHub で受け付けています。PR は作者が Origin へ取り込むため、マージは GitHub ではなく Origin で行われます。
+Issue は GitHub で受け付けています。
 
 ### 構成
 

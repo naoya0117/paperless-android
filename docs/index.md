@@ -76,8 +76,7 @@ repositories, the release build is unsigned without a key, and the store texts a
 
 Development (pull requests, reviews and CI) takes place on the author's repository on
 [Origin](https://origin.cursor.com); the repository on GitHub is a **mirror** that `main` and the release tags
-are pushed to, and it is where the releases are published. Issues and pull requests are welcome on GitHub; a
-pull request is brought over to Origin by the author, so it is merged there rather than on GitHub.
+are pushed to, and it is where the releases are published. Issues are welcome on GitHub.
 
 ### Layout
 

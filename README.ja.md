@@ -8,7 +8,7 @@ Kotlin で実装した [Paperless-ngx](https://github.com/paperless-ngx/paperles
 > （[naoya0117/paperless-android](https://github.com/naoya0117/paperless-android)）は**ミラー**で、リリースの公開先です。
 > 開発（PR・レビュー・CI）は作者の [Origin](https://origin.cursor.com) のリポジトリで行い、
 > main とリリースのタグをそこから GitHub へ push しています。
-> Issue と PR はこの GitHub で受け付けています。PR は作者が Origin へ取り込むため、マージは GitHub ではなく Origin で行われます。
+> Issue はこの GitHub で受け付けています。
 >
 > アプリとリポジトリの概要を 1 ページにまとめたものが [`docs/index.ja.md`](docs/index.ja.md) です（GitHub Pages での公開にも使えます）。
 
