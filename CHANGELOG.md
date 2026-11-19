@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The server's AI features, offered only when the server has them enabled (`ui_settings.ai_enabled`):
+  - Editing a document: AI suggestions for its title, correspondent, document type, storage path, tags and
+    created date, each applied to the form by tapping it and stored with the usual Save
+  - Chat about a document, or about every document you may view: the answer streams in as the model writes
+    it, and the documents it drew on are listed under it and open from there
+
 ### Changed
 
 - Development moved from the author's Gitea server to [Origin](https://origin.cursor.com): pull requests,
