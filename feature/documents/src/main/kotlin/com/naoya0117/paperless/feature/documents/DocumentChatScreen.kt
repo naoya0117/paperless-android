@@ -1,0 +1,252 @@
+package com.naoya0117.paperless.feature.documents
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.naoya0117.paperless.core.model.ChatReference
+import com.naoya0117.paperless.core.model.MAX_CHAT_QUESTION_LENGTH
+
+/**
+ * Asking the server's language model about the open document, or about every document the user may view. The
+ * answers arrive piece by piece; the documents an answer drew on are chips below it.
+ *
+ * @param onOpenDocument opens a document an answer referred to
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DocumentChatScreen(
+    onBack: () -> Unit,
+    onOpenDocument: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: DocumentChatViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val scoped = state.documentId != null
+    Scaffold(
+        modifier = modifier,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(stringResource(if (scoped) R.string.chat_title_document else R.string.chat_title_all))
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = stringResource(R.string.viewer_back),
+                        )
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            ChatInput(
+                input = state.input,
+                canSend = state.canSend,
+                streaming = state.streaming,
+                onChange = viewModel::setInput,
+                onSend = viewModel::send,
+                onStop = viewModel::stop,
+            )
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            if (state.turns.isEmpty()) {
+                Text(
+                    stringResource(if (scoped) R.string.chat_empty_document else R.string.chat_empty_all),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                )
+            } else {
+                Turns(state, viewModel, onOpenDocument)
+            }
+        }
+    }
+}
+
+/**
+ * The turns, newest at the bottom. Laid out in reverse so that an answer growing at the bottom stays in view
+ * without scrolling the list away under the reader.
+ */
+@Composable
+private fun Turns(
+    state: ChatState,
+    viewModel: DocumentChatViewModel,
+    onOpenDocument: (Long) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    // A new question brings the end of the list back into view, even if the reader had scrolled up.
+    LaunchedEffect(state.turns.size) { listState.animateScrollToItem(0) }
+    LazyColumn(
+        state = listState,
+        reverseLayout = true,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        items(
+            count = state.turns.size,
+            key = { state.turns.lastIndex - it },
+        ) { fromEnd ->
+            val index = state.turns.lastIndex - fromEnd
+            Turn(
+                turn = state.turns[index],
+                streaming = state.answering == index,
+                onRetry = { viewModel.retry(index) },
+                onOpenDocument = onOpenDocument,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Turn(
+    turn: ChatTurn,
+    streaming: Boolean,
+    onRetry: () -> Unit,
+    onOpenDocument: (Long) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.align(Alignment.End),
+        ) {
+            Text(turn.question, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+        }
+        when {
+            turn.error != null -> {
+                Text(stringResource(turn.error.message()), color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.documents_retry)) }
+            }
+            // Not a live region: a screen reader would start the answer over at every piece that arrives.
+            turn.answer.isNotEmpty() -> Text(turn.answer)
+            streaming -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        }
+        if (turn.references.isNotEmpty()) References(turn.references, onOpenDocument)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun References(
+    references: List<ChatReference>,
+    onOpenDocument: (Long) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.chat_references),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            references.forEach { reference ->
+                val description = stringResource(R.string.chat_open_document, reference.title)
+                AssistChip(
+                    onClick = { onOpenDocument(reference.id) },
+                    label = { Text(reference.title) },
+                    modifier = Modifier.semantics { contentDescription = description },
+                )
+            }
+        }
+    }
+}
+
+/** The question field, above the keyboard; while an answer arrives, the send button stops it instead. */
+@Composable
+private fun ChatInput(
+    input: String,
+    canSend: Boolean,
+    streaming: Boolean,
+    onChange: (String) -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+) {
+    Surface(tonalElevation = 3.dp) {
+        Row(
+            // The keyboard and the navigation bar overlap: whichever is taller.
+            modifier =
+                Modifier
+                    .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = onChange,
+                placeholder = { Text(stringResource(R.string.chat_hint)) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                // Only near the limit: the number is noise until it matters.
+                supportingText =
+                    if (input.length >= COUNTER_FROM) {
+                        { Text(stringResource(R.string.chat_counter, input.length, MAX_CHAT_QUESTION_LENGTH)) }
+                    } else {
+                        null
+                    },
+                modifier = Modifier.weight(1f),
+            )
+            if (streaming) {
+                IconButton(onClick = onStop) {
+                    Icon(Icons.Outlined.Stop, contentDescription = stringResource(R.string.chat_stop))
+                }
+            } else {
+                IconButton(onClick = onSend, enabled = canSend) {
+                    Icon(
+                        Icons.AutoMirrored.Outlined.Send,
+                        contentDescription = stringResource(R.string.chat_send),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** How many characters before the limit the counter appears. */
+private const val COUNTER_MARGIN = 200
+
+private const val COUNTER_FROM = MAX_CHAT_QUESTION_LENGTH - COUNTER_MARGIN

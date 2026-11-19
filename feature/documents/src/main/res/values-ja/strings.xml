@@ -152,4 +152,30 @@
     <string name="date_from">%1$s 以降</string>
     <string name="date_until">%1$s まで</string>
     <string name="documents_no_filter_results">条件に合う文書はありません。</string>
+    <string name="edit_ai_suggest">AI の提案を取得</string>
+    <string name="edit_ai_title">AI の提案</string>
+    <string name="edit_ai_nothing">新しく提案できる内容はありません。</string>
+    <string name="edit_ai_apply">%1$s を適用</string>
+    <string name="viewer_chat">この文書について AI に質問</string>
+    <string name="chat_title_document">この文書について</string>
+    <string name="chat_title_all">すべての文書について</string>
+    <string name="chat_empty_document">この文書について AI に質問できます。</string>
+    <string name="chat_empty_all">閲覧できる文書について AI に質問できます。</string>
+    <string name="chat_hint">質問を入力</string>
+    <string name="chat_send">送信</string>
+    <string name="chat_stop">回答を止める</string>
+    <string name="chat_references">参照した文書</string>
+    <string name="chat_open_document">「%1$s」を開く</string>
+    <!-- How long the question is, shown only near the limit: 3900 / 4000. -->
+    <string name="chat_counter">%1$d / %2$d</string>
+    <string name="ai_error_disabled">このサーバーでは AI 機能が無効になっています。</string>
+    <string name="ai_error_misconfigured">このサーバーの AI 設定に問題があります。管理者にお問い合わせください。</string>
+    <string name="ai_error_forbidden">この文書で AI を使う権限がありません。</string>
+    <string name="ai_error_sign_in">AI を使うには、もう一度サインインしてください。</string>
+    <string name="ai_error_timeout">言語モデルの応答に時間がかかりすぎました。もう一度お試しください。</string>
+    <string name="ai_error_no_response">サーバーから時間内に応答がありませんでした。しばらくしてから、もう一度お試しください。</string>
+    <string name="ai_error_backend">AI サービスがリクエストを受け付けませんでした。</string>
+    <string name="ai_error_connection">サーバーに接続できませんでした。接続を確認して、もう一度お試しください。</string>
+    <string name="ai_error_server">サーバーでエラーが発生しました。しばらくしてから、もう一度お試しください。</string>
+    <string name="ai_error_other">できませんでした。もう一度お試しください。</string>
 </resources>

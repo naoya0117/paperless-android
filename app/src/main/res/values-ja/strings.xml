@@ -33,6 +33,7 @@
     <string name="drawer_accounts_shown">アカウントを表示中</string>
     <string name="drawer_accounts_hidden">アカウントを非表示</string>
     <string name="drawer_trash">ごみ箱</string>
+    <string name="drawer_chat">AI に質問</string>
     <string name="title_home">ホーム</string>
     <string name="upload_combine_title">画像をまとめますか？</string>
     <string name="upload_combine">1 つの文書に</string>

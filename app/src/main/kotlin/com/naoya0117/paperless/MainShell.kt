@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
@@ -120,6 +121,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.naoya0117.paperless.core.model.Account
 import com.naoya0117.paperless.core.model.SavedView
+import com.naoya0117.paperless.feature.documents.DocumentChatScreen
+import com.naoya0117.paperless.feature.documents.DocumentChatViewModel
 import com.naoya0117.paperless.feature.documents.DocumentEditScreen
 import com.naoya0117.paperless.feature.documents.DocumentEditViewModel
 import com.naoya0117.paperless.feature.documents.DocumentListMode
@@ -180,6 +183,10 @@ private val TAB_ROUTES = Tab.entries.map { it.route }.toSet()
 private const val DOCUMENT_ROUTE = "document/{${DocumentViewerViewModel.DOCUMENT_ID_ARGUMENT}}"
 private const val EDIT_ROUTE = "document/{${DocumentEditViewModel.DOCUMENT_ID_ARGUMENT}}/edit"
 
+/** Without the argument (from the drawer) the chat is about every document the user may view. */
+private const val CHAT_ROUTE =
+    "chat?${DocumentChatViewModel.DOCUMENT_ID_ARGUMENT}={${DocumentChatViewModel.DOCUMENT_ID_ARGUMENT}}"
+
 /**
  * The signed-in app: bottom tabs (home, documents) under a top bar with the drawer (hamburger menu) and, on
  * the documents tab, the inbox button; and the screens opened from them.
@@ -200,6 +207,7 @@ fun MainShell(
 ) {
     val savedViews by drawer.savedViews.collectAsStateWithLifecycle()
     val allSavedViews by drawer.allSavedViews.collectAsStateWithLifecycle()
+    val aiEnabled by drawer.aiEnabled.collectAsStateWithLifecycle()
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
@@ -357,6 +365,12 @@ fun MainShell(
                     scope.launch { drawerState.close() }
                     if (navController.currentDestination?.route in TAB_ROUTES) navController.navigate(TRASH_ROUTE)
                 },
+                // Only where the server has AI; without an ID the chat is about every document.
+                onChat =
+                    {
+                        scope.launch { drawerState.close() }
+                        if (navController.currentDestination?.route in TAB_ROUTES) navController.navigate("chat")
+                    }.takeIf { aiEnabled },
                 savedViews = savedViews,
                 onSavedView = { view ->
                     scope.launch { drawerState.close() }
@@ -637,6 +651,24 @@ fun MainShell(
                         DocumentViewerScreen(
                             onBack = { navController.popBackStack() },
                             onEdit = { id -> navController.navigate("document/$id/edit") },
+                            onChat = { id ->
+                                navController.navigate("chat?${DocumentChatViewModel.DOCUMENT_ID_ARGUMENT}=$id")
+                            },
+                        )
+                    }
+                    composable(
+                        CHAT_ROUTE,
+                        arguments =
+                            listOf(
+                                navArgument(DocumentChatViewModel.DOCUMENT_ID_ARGUMENT) {
+                                    type = NavType.LongType
+                                    defaultValue = DocumentChatViewModel.ALL_DOCUMENTS
+                                },
+                            ),
+                    ) {
+                        DocumentChatScreen(
+                            onBack = dropUnlessResumed { navController.navigateUp() },
+                            onOpenDocument = { id -> navController.navigate("document/$id") },
                         )
                     }
                     composable(
@@ -816,6 +848,8 @@ private fun Drawer(
     onAddAccount: () -> Unit,
     onUploads: () -> Unit,
     onTrash: () -> Unit,
+    /** `null` where the server has no AI. */
+    onChat: (() -> Unit)?,
     savedViews: List<SavedView>,
     onSavedView: (SavedView) -> Unit,
     onLabels: (LabelKind) -> Unit,
@@ -917,6 +951,15 @@ private fun Drawer(
                 onClick = onTrash,
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
+            onChat?.let {
+                NavigationDrawerItem(
+                    label = { Text(stringResource(R.string.drawer_chat)) },
+                    icon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                    selected = false,
+                    onClick = it,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
             HorizontalDivider()
             if (savedViews.isNotEmpty()) {
                 Text(

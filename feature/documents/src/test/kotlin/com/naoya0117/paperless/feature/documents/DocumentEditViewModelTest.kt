@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import com.naoya0117.paperless.core.data.AccountRepository
+import com.naoya0117.paperless.core.data.AiRepository
 import com.naoya0117.paperless.core.data.DocumentRepository
 import com.naoya0117.paperless.core.data.LabelRepository
 import com.naoya0117.paperless.core.data.PaperlessClientFactory
@@ -15,6 +16,7 @@ import com.naoya0117.paperless.core.model.AuthToken
 import com.naoya0117.paperless.core.testing.TestViewModels
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -41,6 +43,8 @@ import java.net.Proxy
 import java.time.Instant
 import java.time.LocalDate
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -62,6 +66,15 @@ class DocumentEditViewModelTest {
     /** The response to GET of the document; by default [documentJson]. */
     private val getResponse = AtomicReference<MockResponse?>(null)
     private val patches = CopyOnWriteArrayList<String>()
+
+    /** Whether the server reports its AI features as on (`ui_settings.settings.ai_enabled`). */
+    private val aiEnabled = AtomicBoolean(false)
+
+    /** The response to GET of the AI suggestions; by default [aiSuggestionsJson]. */
+    private val aiResponse = AtomicReference<MockResponse?>(null)
+
+    /** Counted so that a test can wait until the view model has asked whether AI is on. */
+    private val uiSettingsRequests = AtomicInteger(0)
 
     private object XorCipher : SecretCipher {
         override fun encrypt(plain: ByteArray) = plain.map { (it.toInt() xor 0x33).toByte() }.toByteArray()
@@ -87,6 +100,11 @@ class DocumentEditViewModelTest {
         """ "modified": "$modified", "correspondent": 2, "tags": [5], "archive_serial_number": 7,""" +
         """ "custom_fields": [{"field": 9, "value": "kept"}]}"""
 
+    /** A correspondent and a tag the document does not have, a date and a title. */
+    private fun aiSuggestionsJson() =
+        """{"title": "Acme invoice", "correspondents": [3], "tags": [6], "document_types": [],""" +
+            """ "storage_paths": [], "dates": ["2026-02-03"]}"""
+
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -95,10 +113,14 @@ class DocumentEditViewModelTest {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val path = request.url.encodedPath
                     return when {
-                        path == "/api/ui_settings/" ->
+                        path == "/api/ui_settings/" -> {
+                            uiSettingsRequests.incrementAndGet()
                             json(
-                                """{"user": {"id": 3, "username": "alice"}, "settings": {}}""",
+                                """{"user": {"id": 3, "username": "alice"},""" +
+                                    """ "settings": {"ai_enabled": ${aiEnabled.get()}}}""",
                             )
+                        }
+                        path == "/api/documents/1/ai_suggestions/" -> aiResponse.get() ?: json(aiSuggestionsJson())
                         path == "/api/documents/1/" && request.method == "PATCH" -> {
                             patches += request.body?.utf8().orEmpty()
                             patchResponse.getAndSet(null) ?: json(documentJson("Renamed", "2026-02-01T00:00:00Z"))
@@ -132,7 +154,12 @@ class DocumentEditViewModelTest {
 
     private fun viewModel() =
         viewModels.create {
-            DocumentEditViewModel(DocumentRepository(accounts, cache), LabelRepository(accounts, cache), savedState)
+            DocumentEditViewModel(
+                DocumentRepository(accounts, cache),
+                LabelRepository(accounts, cache),
+                AiRepository(accounts),
+                savedState,
+            )
         }
 
     private suspend fun signIn() =
@@ -307,5 +334,103 @@ class DocumentEditViewModelTest {
             viewModel.setArchiveSerialNumber("007")
 
             assertFalse(viewModel.state.value.changed)
+        }
+
+    /** Waits until the view model has asked `ui_settings` as well (the sign-in asked it first). */
+    private suspend fun awaitAiAsked() =
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(10_000) {
+                while (uiSettingsRequests.get() < 2) delay(10)
+            }
+        }
+
+    @Test
+    fun `the AI is offered only where the server has it`() =
+        runTest {
+            val off = loaded()
+            awaitAiAsked()
+            assertFalse(off.state.value.aiAvailable)
+
+            aiEnabled.set(true)
+
+            assertTrue(viewModel().awaitState { it.aiAvailable }.aiAvailable)
+        }
+
+    @Test
+    fun `a proposal applies on tap, and tags are added to those already chosen`() =
+        runTest {
+            aiEnabled.set(true)
+            val viewModel = loaded()
+            viewModel.requestAiSuggestions()
+            val proposed = viewModel.awaitState { it.aiProposals != null }.aiProposals
+
+            assertEquals("Acme invoice", proposed?.title)
+            viewModel.setTitle(checkNotNull(proposed).title.orEmpty())
+            viewModel.setCorrespondent(proposed.correspondentIds.first())
+            viewModel.addSuggestedTag(proposed.tagIds.first())
+            viewModel.setCreated(proposed.dates.first())
+
+            val state = viewModel.state.value
+            assertEquals("Acme invoice", state.form.title)
+            assertEquals(3L, state.form.correspondentId)
+            assertEquals("the document's own tag stays", listOf(5L, 6L), state.form.tagIds)
+            assertEquals(LocalDate.of(2026, 2, 3), state.form.created)
+            // Everything proposed is in the form now, so nothing is left to offer.
+            assertTrue(checkNotNull(state.aiProposals).isEmpty)
+            assertTrue(state.canSave)
+        }
+
+    @Test
+    fun `AI switched off on the server is reported as such`() =
+        runTest {
+            aiEnabled.set(true)
+            val viewModel = loaded()
+            // How the server says the feature is off: a plain 400, whose body is not DRF's error JSON.
+            aiResponse.set(
+                MockResponse
+                    .Builder()
+                    .code(400)
+                    .body("AI is not enabled")
+                    .build(),
+            )
+
+            viewModel.requestAiSuggestions()
+
+            val state = viewModel.awaitState { !it.aiRunning && it.aiError != null }
+            assertEquals(AiError.DISABLED, state.aiError)
+            assertEquals(null, state.aiSuggestions)
+        }
+
+    @Test
+    fun `a broken AI configuration is told apart from the feature being off`() =
+        runTest {
+            aiEnabled.set(true)
+            val viewModel = loaded()
+            aiResponse.set(json("""{"ai": ["Invalid AI configuration."]}""", code = 400))
+
+            viewModel.requestAiSuggestions()
+
+            assertEquals(
+                AiError.MISCONFIGURED,
+                viewModel.awaitState { !it.aiRunning && it.aiError != null }.aiError,
+            )
+        }
+
+    @Test
+    fun `a slow language model is not reported as an ordinary server error`() =
+        runTest {
+            aiEnabled.set(true)
+            val viewModel = loaded()
+            aiResponse.set(
+                MockResponse
+                    .Builder()
+                    .code(503)
+                    .body("{}")
+                    .build(),
+            )
+
+            viewModel.requestAiSuggestions()
+
+            assertEquals(AiError.TIMEOUT, viewModel.awaitState { !it.aiRunning && it.aiError != null }.aiError)
         }
 }

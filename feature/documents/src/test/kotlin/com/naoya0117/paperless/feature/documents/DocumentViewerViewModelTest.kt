@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import com.naoya0117.paperless.core.data.AccountRepository
+import com.naoya0117.paperless.core.data.AiRepository
 import com.naoya0117.paperless.core.data.DocumentFileRepository
 import com.naoya0117.paperless.core.data.DocumentFileStorage
 import com.naoya0117.paperless.core.data.DocumentRepository
@@ -150,6 +151,7 @@ class DocumentViewerViewModelTest {
                 DocumentRepository(accounts, cache),
                 fileRepository,
                 LabelRepository(accounts, cache),
+                AiRepository(accounts),
                 SavedStateHandle(mapOf(DocumentViewerViewModel.DOCUMENT_ID_ARGUMENT to 1L)),
                 DocumentActions(
                     fileRepository,

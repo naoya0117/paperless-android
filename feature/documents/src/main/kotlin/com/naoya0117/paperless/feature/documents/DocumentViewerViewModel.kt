@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.naoya0117.paperless.core.data.AiRepository
 import com.naoya0117.paperless.core.data.ApplicationScope
 import com.naoya0117.paperless.core.data.DocumentFileRepository
 import com.naoya0117.paperless.core.data.DocumentRepository
@@ -113,6 +114,8 @@ data class ViewerState(
     val content: ViewerContent = ViewerContent.Loading,
     /** A share, download or deletion is running; the actions wait. */
     val busy: Boolean = false,
+    /** Whether the server offers its AI features; the chat is offered only then. */
+    val aiEnabled: Boolean = false,
 )
 
 @HiltViewModel
@@ -122,6 +125,7 @@ class DocumentViewerViewModel
         private val documents: DocumentRepository,
         private val files: DocumentFileRepository,
         labels: LabelRepository,
+        private val ai: AiRepository,
         private val handle: SavedStateHandle,
         private val actions: DocumentActions,
         @ApplicationScope private val applicationScope: CoroutineScope,
@@ -131,6 +135,7 @@ class DocumentViewerViewModel
         private val fetched = MutableStateFlow<Document?>(null)
         private val content = MutableStateFlow<ViewerContent>(ViewerContent.Loading)
         private val busy = MutableStateFlow(false)
+        private val aiEnabled = MutableStateFlow(false)
 
         val state: StateFlow<ViewerState> =
             combine(
@@ -141,7 +146,9 @@ class DocumentViewerViewModel
                 busy,
             ) { cached, full, names, file, busy ->
                 ViewerState(newer(cached, full), names, file, busy)
-            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), ViewerState())
+                // A sixth flow does not fit combine's typed overloads, so it joins afterwards.
+            }.combine(aiEnabled) { state, ai -> state.copy(aiEnabled = ai) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), ViewerState())
 
         private val eventChannel = Channel<ViewerEvent>(Channel.BUFFERED)
 
@@ -177,6 +184,19 @@ class DocumentViewerViewModel
         init {
             load()
             viewModelScope.launch { runSearches() }
+            // Once: whether the server has AI at all. Any failure means it cannot be offered either way.
+            viewModelScope.launch {
+                aiEnabled.value =
+                    try {
+                        ai.isEnabled()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (
+                        @Suppress("TooGenericExceptionCaught") _: Exception,
+                    ) {
+                        false
+                    }
+            }
         }
 
         /** Not while searching (a tap there is more likely meant for the highlighted page). */

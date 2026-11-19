@@ -3,6 +3,7 @@ package com.naoya0117.paperless
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.naoya0117.paperless.core.data.AccountRepository
+import com.naoya0117.paperless.core.data.AiRepository
 import com.naoya0117.paperless.core.data.LabelRepository
 import com.naoya0117.paperless.core.model.SavedView
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -10,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -25,9 +27,15 @@ class DrawerViewModel
     constructor(
         private val labels: LabelRepository,
         private val accounts: AccountRepository,
+        private val ai: AiRepository,
     ) : ViewModel() {
         /** The views the user shows in the web UI's sidebar, in that order; `null` if unknown (e.g. offline). */
         private val sidebarIds = MutableStateFlow<List<Long>?>(null)
+
+        private val mutableAiEnabled = MutableStateFlow(false)
+
+        /** Whether the server offers its AI features; the chat is listed only then. */
+        val aiEnabled: StateFlow<Boolean> = mutableAiEnabled.asStateFlow()
 
         /** Every saved view, by name (e.g. for titles). */
         val allSavedViews: StateFlow<List<SavedView>> =
@@ -58,6 +66,19 @@ class DrawerViewModel
                 labels.savedViews.refreshedAt
                     .distinctUntilChanged()
                     .collect { fetchSidebar() }
+            }
+            // Once: this view model is made anew for each account, so it never outlives its server.
+            viewModelScope.launch {
+                mutableAiEnabled.value =
+                    try {
+                        ai.isEnabled()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (
+                        @Suppress("TooGenericExceptionCaught") _: Exception,
+                    ) {
+                        false
+                    }
             }
         }
 

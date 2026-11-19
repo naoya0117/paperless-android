@@ -52,6 +52,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
@@ -148,12 +149,14 @@ import java.time.format.FormatStyle
  * info button shows its metadata with an edit button, the search button searches within it.
  *
  * @param onEdit opens the editor for the document
+ * @param onChat opens the AI chat about the document
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentViewerScreen(
     onBack: () -> Unit,
     onEdit: (Long) -> Unit,
+    onChat: (Long) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: DocumentViewerViewModel = hiltViewModel(),
 ) {
@@ -327,6 +330,11 @@ fun DocumentViewerScreen(
                                         expanded = menuOpen,
                                         onDismiss = { menuOpen = false },
                                         onSearch = viewModel::openSearch.takeIf { state.content.searchable },
+                                        // Only where the server has AI; the chat is about the open document.
+                                        onChat =
+                                            state.document
+                                                ?.let { document -> { onChat(document.id) } }
+                                                .takeIf { state.aiEnabled },
                                         onShare = viewModel::share,
                                         onOpen = viewModel::openExternally,
                                         onDownload = viewModel::download,
@@ -392,6 +400,8 @@ private fun ViewerMenu(
     onDismiss: () -> Unit,
     /** `null` if the content cannot be searched. */
     onSearch: (() -> Unit)?,
+    /** `null` where the server has no AI, or before the document is known. */
+    onChat: (() -> Unit)?,
     onShare: () -> Unit,
     onOpen: () -> Unit,
     onDownload: () -> Unit,
@@ -416,6 +426,8 @@ private fun ViewerMenu(
             },
         )
         onSearch?.let { item(R.string.viewer_search, Icons.Outlined.Search, it, enabled = true) }
+        // Like the search, it does not touch the file, so it does not wait for a file action.
+        onChat?.let { item(R.string.viewer_chat, Icons.Outlined.AutoAwesome, it, enabled = true) }
         item(R.string.viewer_share, Icons.Outlined.Share, onShare)
         item(R.string.viewer_open_with, Icons.AutoMirrored.Outlined.OpenInNew, onOpen)
         item(R.string.viewer_download, Icons.Outlined.Download, onDownload)

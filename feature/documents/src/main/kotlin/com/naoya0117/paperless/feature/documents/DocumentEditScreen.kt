@@ -22,9 +22,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -33,7 +36,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -57,10 +62,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.naoya0117.paperless.core.model.AiSuggestions
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -180,6 +187,7 @@ private fun EditForm(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         state.error?.let { ErrorMessage(it, errors) }
+        if (state.aiAvailable) AiSuggestionsSection(state, options, viewModel)
         OutlinedTextField(
             value = form.title,
             onValueChange = viewModel::setTitle,
@@ -227,6 +235,152 @@ private fun EditForm(
             modifier = Modifier.fillMaxWidth(),
         )
     }
+}
+
+/**
+ * The button that asks the server's language model, and what it proposed. Each proposal applies on tap through
+ * the ordinary form setters, so Save then stores it like anything else typed in.
+ */
+@Composable
+private fun AiSuggestionsSection(
+    state: EditState,
+    options: EditOptions,
+    viewModel: DocumentEditViewModel,
+) {
+    Button(
+        onClick = viewModel::requestAiSuggestions,
+        // The model can take a minute or more; only one request at a time.
+        enabled = !state.aiRunning && !state.saving,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        if (state.aiRunning) {
+            CircularProgressIndicator(
+                Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = LocalContentColor.current,
+            )
+        } else {
+            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+        Text(stringResource(R.string.edit_ai_suggest), modifier = Modifier.padding(start = 8.dp))
+    }
+    val error = state.aiError
+    val proposals = state.aiProposals
+    if (error == null && proposals == null) return
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.edit_ai_title), style = MaterialTheme.typography.titleSmall)
+            when {
+                error != null -> {
+                    Text(stringResource(error.message()), color = MaterialTheme.colorScheme.error)
+                    TextButton(
+                        onClick = viewModel::requestAiSuggestions,
+                        enabled = !state.aiRunning && !state.saving,
+                    ) { Text(stringResource(R.string.documents_retry)) }
+                }
+                // Nothing proposed, or everything proposed is already in the form.
+                proposals == null || proposals.isEmpty ->
+                    Text(
+                        stringResource(R.string.edit_ai_nothing),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                else -> AiProposals(proposals, options, enabled = !state.saving, viewModel = viewModel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiProposals(
+    proposals: AiSuggestions,
+    options: EditOptions,
+    /** Taps are ignored while saving, like the fields below. */
+    enabled: Boolean,
+    viewModel: DocumentEditViewModel,
+) {
+    proposals.title?.let { title ->
+        ProposalRow(stringResource(R.string.edit_field_title)) {
+            ProposalChip(title, enabled) { viewModel.setTitle(title) }
+        }
+    }
+    if (proposals.dates.isNotEmpty()) {
+        val format = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+        ProposalRow(stringResource(R.string.info_created)) {
+            proposals.dates.forEach { date ->
+                ProposalChip(date.format(format), enabled) { viewModel.setCreated(date) }
+            }
+        }
+    }
+    if (proposals.correspondentIds.isNotEmpty()) {
+        ProposalRow(stringResource(R.string.info_correspondent)) {
+            proposals.correspondentIds.forEach { id ->
+                ProposalChip(options.correspondents.name(id), enabled) { viewModel.setCorrespondent(id) }
+            }
+        }
+    }
+    if (proposals.documentTypeIds.isNotEmpty()) {
+        ProposalRow(stringResource(R.string.info_document_type)) {
+            proposals.documentTypeIds.forEach { id ->
+                ProposalChip(options.documentTypes.name(id), enabled) { viewModel.setDocumentType(id) }
+            }
+        }
+    }
+    if (proposals.storagePathIds.isNotEmpty()) {
+        ProposalRow(stringResource(R.string.info_storage_path)) {
+            proposals.storagePathIds.forEach { id ->
+                ProposalChip(options.storagePaths.name(id), enabled) { viewModel.setStoragePath(id) }
+            }
+        }
+    }
+    if (proposals.tagIds.isNotEmpty()) {
+        ProposalRow(stringResource(R.string.edit_field_tags)) {
+            proposals.tagIds.forEach { id ->
+                val name =
+                    options.tags
+                        .firstOrNull { it.id == id }
+                        ?.label
+                        ?.name ?: "#$id"
+                ProposalChip(name, enabled) { viewModel.addSuggestedTag(id) }
+            }
+        }
+    }
+}
+
+/** A label that is not one the cached labels know (e.g. just created elsewhere) shows as its ID. */
+private fun List<LabelOption>.name(id: Long): String = firstOrNull { it.id == id }?.name ?: "#$id"
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProposalRow(
+    label: String,
+    chips: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            chips()
+        }
+    }
+}
+
+@Composable
+private fun ProposalChip(
+    value: String,
+    enabled: Boolean,
+    onApply: () -> Unit,
+) {
+    // The chip's text alone would not say what tapping it does.
+    val description = stringResource(R.string.edit_ai_apply, value)
+    AssistChip(
+        onClick = onApply,
+        enabled = enabled,
+        label = { Text(value) },
+        modifier = Modifier.semantics { contentDescription = description },
+    )
 }
 
 /** Fields whose server messages are shown at the field; the others (e.g. `non_field_errors`) at the top. */

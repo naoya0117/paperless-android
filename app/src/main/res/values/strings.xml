@@ -37,6 +37,7 @@
     <string name="drawer_accounts_shown">Accounts shown</string>
     <string name="drawer_accounts_hidden">Accounts hidden</string>
     <string name="drawer_trash">Trash</string>
+    <string name="drawer_chat">Ask the AI</string>
     <string name="title_home">Home</string>
     <string name="upload_combine_title">Put the images together?</string>
     <string name="upload_combine">One document</string>

@@ -1,0 +1,145 @@
+package com.naoya0117.paperless.feature.documents
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.naoya0117.paperless.core.data.AiRepository
+import com.naoya0117.paperless.core.model.ChatChunk
+import com.naoya0117.paperless.core.model.ChatReference
+import com.naoya0117.paperless.core.model.MAX_CHAT_QUESTION_LENGTH
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** A question and the answer to it, which arrives piece by piece. */
+data class ChatTurn(
+    val question: String,
+    /** What of the answer has arrived; empty until the first piece. */
+    val answer: String = "",
+    /** The documents the answer drew on; they arrive after the text. */
+    val references: List<ChatReference> = emptyList(),
+    /** The answer failed; asking the same question again replaces this turn's answer. */
+    val error: AiError? = null,
+)
+
+data class ChatState(
+    /** Oldest first. */
+    val turns: List<ChatTurn> = emptyList(),
+    /** The turn whose answer is still arriving (a retry is not always the last one); `null` when none is. */
+    val answering: Int? = null,
+    val input: String = "",
+    /** The document asked about, or `null` for every document the user may view. */
+    val documentId: Long? = null,
+) {
+    /** Nothing else can be asked while an answer arrives. */
+    val streaming: Boolean
+        get() = answering != null
+
+    val canSend: Boolean
+        get() = !streaming && input.isNotBlank()
+}
+
+/**
+ * Asking the server's language model about one document or about all of them. Each question stands alone on the
+ * server (nothing of the conversation is sent back), so the turns are kept here only to be shown.
+ */
+@HiltViewModel
+class DocumentChatViewModel
+    @Inject
+    constructor(
+        private val ai: AiRepository,
+        savedState: SavedStateHandle,
+    ) : ViewModel() {
+        private val documentId: Long? =
+            savedState.get<Long>(DOCUMENT_ID_ARGUMENT)?.takeIf { it != ALL_DOCUMENTS }
+
+        private val mutableState = MutableStateFlow(ChatState(documentId = documentId))
+        val state: StateFlow<ChatState> = mutableState.asStateFlow()
+
+        private var answering: Job? = null
+
+        /**
+         * Which answer the state belongs to. Bumped by every new question and by [stop], so that an answer that
+         * is on its way out cannot clear the flag of the one that replaced it.
+         */
+        private var answer = 0
+
+        fun setInput(value: String) {
+            // The server rejects anything longer; the field stops there rather than failing later.
+            mutableState.update { it.copy(input = value.take(MAX_CHAT_QUESTION_LENGTH)) }
+        }
+
+        /** Asks what was typed. Ignored while an answer is still arriving, or when nothing was typed. */
+        fun send() {
+            val question = mutableState.value.input.trim()
+            if (question.isEmpty() || mutableState.value.streaming) return
+            mutableState.update { it.copy(input = "", turns = it.turns + ChatTurn(question)) }
+            ask(mutableState.value.turns.lastIndex)
+        }
+
+        /** Asks the question of [index] again, over the answer that failed. */
+        fun retry(index: Int) {
+            if (mutableState.value.streaming) return
+            val question =
+                mutableState.value.turns
+                    .getOrNull(index)
+                    ?.question ?: return
+            mutableState.update { it.withTurn(index) { ChatTurn(question) } }
+            ask(index)
+        }
+
+        /** Stops the answer on its way; what has arrived stays. */
+        fun stop() {
+            answer++
+            answering?.cancel()
+            answering = null
+            mutableState.update { it.copy(answering = null) }
+        }
+
+        private fun ask(index: Int) {
+            val current = ++answer
+            mutableState.update { it.copy(answering = index) }
+            answering =
+                viewModelScope.launch {
+                    try {
+                        ai.chat(mutableState.value.turns[index].question, documentId).collect { chunk ->
+                            mutableState.update { state ->
+                                state.withTurn(index) { turn ->
+                                    when (chunk) {
+                                        is ChatChunk.Text -> turn.copy(answer = turn.answer + chunk.text)
+                                        is ChatChunk.References -> turn.copy(references = chunk.documents)
+                                    }
+                                }
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (
+                        @Suppress("TooGenericExceptionCaught") e: Exception,
+                    ) {
+                        val failure = e.toAiError()
+                        mutableState.update { state -> state.withTurn(index) { it.copy(error = failure) } }
+                    } finally {
+                        if (current == answer) mutableState.update { it.copy(answering = null) }
+                    }
+                }
+        }
+
+        private fun ChatState.withTurn(
+            index: Int,
+            change: (ChatTurn) -> ChatTurn,
+        ): ChatState = copy(turns = turns.mapIndexed { at, turn -> if (at == index) change(turn) else turn })
+
+        companion object {
+            const val DOCUMENT_ID_ARGUMENT = "documentId"
+
+            /** The argument's default: every document the user may view, rather than one of them. */
+            const val ALL_DOCUMENTS = -1L
+        }
+    }
