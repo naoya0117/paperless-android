@@ -123,13 +123,25 @@ class DocumentChatViewModel
                     } catch (
                         @Suppress("TooGenericExceptionCaught") e: Exception,
                     ) {
-                        val failure = e.toAiError()
+                        val failure = e.toAiError().confirmed()
                         mutableState.update { state -> state.withTurn(index) { it.copy(error = failure) } }
                     } finally {
                         if (current == answer) mutableState.update { it.copy(answering = null) }
                     }
                 }
         }
+
+        /**
+         * The chat answers a plain 400 both when AI is switched off and when it does not know the document,
+         * and the body saying which is already gone by here. Asking the server settles it; a server that
+         * still has AI on means something else went wrong, not that the feature is unavailable.
+         */
+        private suspend fun AiError.confirmed(): AiError =
+            if (this == AiError.DISABLED && runCatching { ai.isEnabled() }.getOrDefault(false)) {
+                AiError.OTHER
+            } else {
+                this
+            }
 
         private fun ChatState.withTurn(
             index: Int,

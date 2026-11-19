@@ -150,6 +150,7 @@ private fun Turn(
     onRetry: () -> Unit,
     onOpenDocument: (Long) -> Unit,
 ) {
+    val answering = stringResource(R.string.chat_answering)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         Surface(
             color = MaterialTheme.colorScheme.primaryContainer,
@@ -158,14 +159,24 @@ private fun Turn(
         ) {
             Text(turn.question, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
         }
+        // Not a live region: a screen reader would start the answer over at every piece that arrives.
+        if (turn.answer.isNotEmpty()) Text(turn.answer)
         when {
+            // Below what did arrive: an answer that broke off halfway is still worth reading.
             turn.error != null -> {
                 Text(stringResource(turn.error.message()), color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = onRetry) { Text(stringResource(R.string.documents_retry)) }
             }
-            // Not a live region: a screen reader would start the answer over at every piece that arrives.
-            turn.answer.isNotEmpty() -> Text(turn.answer)
-            streaming -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            streaming ->
+                CircularProgressIndicator(
+                    Modifier.size(20.dp).semantics { contentDescription = answering },
+                    strokeWidth = 2.dp,
+                )
+            // Stopped before the first piece, or the server sent nothing: offer to ask again.
+            turn.answer.isEmpty() -> {
+                Text(stringResource(R.string.chat_no_answer), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.documents_retry)) }
+            }
         }
         if (turn.references.isNotEmpty()) References(turn.references, onOpenDocument)
     }
@@ -221,6 +232,8 @@ private fun ChatInput(
                 onValueChange = onChange,
                 placeholder = { Text(stringResource(R.string.chat_hint)) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                // A long question scrolls inside the field instead of pushing the answers off the screen.
+                maxLines = INPUT_MAX_LINES,
                 // Only near the limit: the number is noise until it matters.
                 supportingText =
                     if (input.length >= COUNTER_FROM) {
@@ -245,6 +258,9 @@ private fun ChatInput(
         }
     }
 }
+
+/** The question field grows with the text up to this, then scrolls: it must not cover the answers. */
+private const val INPUT_MAX_LINES = 5
 
 /** How many characters before the limit the counter appears. */
 private const val COUNTER_MARGIN = 200

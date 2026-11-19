@@ -43,6 +43,7 @@ import java.net.Proxy
 import java.time.Instant
 import java.time.LocalDate
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -76,6 +77,9 @@ class DocumentEditViewModelTest {
     /** Counted so that a test can wait until the view model has asked whether AI is on. */
     private val uiSettingsRequests = AtomicInteger(0)
 
+    /** Counted so that a test can tell a request that was never sent from one that failed. */
+    private val aiRequests = AtomicInteger(0)
+
     private object XorCipher : SecretCipher {
         override fun encrypt(plain: ByteArray) = plain.map { (it.toInt() xor 0x33).toByte() }.toByteArray()
 
@@ -100,6 +104,13 @@ class DocumentEditViewModelTest {
         """ "modified": "$modified", "correspondent": 2, "tags": [5], "archive_serial_number": 7,""" +
         """ "custom_fields": [{"field": 9, "value": "kept"}]}"""
 
+    /** The same response, but slow enough to catch the view model while it waits for it. */
+    private fun slowly(response: MockResponse) =
+        response
+            .newBuilder()
+            .headersDelay(SETTLE_MILLIS, TimeUnit.MILLISECONDS)
+            .build()
+
     /** A correspondent and a tag the document does not have, a date and a title. */
     private fun aiSuggestionsJson() =
         """{"title": "Acme invoice", "correspondents": [3], "tags": [6], "document_types": [],""" +
@@ -120,7 +131,10 @@ class DocumentEditViewModelTest {
                                     """ "settings": {"ai_enabled": ${aiEnabled.get()}}}""",
                             )
                         }
-                        path == "/api/documents/1/ai_suggestions/" -> aiResponse.get() ?: json(aiSuggestionsJson())
+                        path == "/api/documents/1/ai_suggestions/" -> {
+                            aiRequests.incrementAndGet()
+                            aiResponse.get() ?: json(aiSuggestionsJson())
+                        }
                         path == "/api/documents/1/" && request.method == "PATCH" -> {
                             patches += request.body?.utf8().orEmpty()
                             patchResponse.getAndSet(null) ?: json(documentJson("Renamed", "2026-02-01T00:00:00Z"))
@@ -345,15 +359,56 @@ class DocumentEditViewModelTest {
         }
 
     @Test
-    fun `the AI is offered only where the server has it`() =
+    fun `the AI is offered where the server has it`() =
+        runTest {
+            aiEnabled.set(true)
+            signIn()
+
+            assertTrue(viewModel().awaitState { it.aiAvailable }.aiAvailable)
+        }
+
+    @Test
+    fun `the AI stays hidden where the server does not have it`() =
         runTest {
             val off = loaded()
             awaitAiAsked()
+            // `false` is also the value before the answer arrives, so the answer is given time to be read
+            // and then the feature itself is probed: nothing may reach the server.
+            withContext(Dispatchers.Default) { delay(SETTLE_MILLIS) }
             assertFalse(off.state.value.aiAvailable)
 
-            aiEnabled.set(true)
+            off.requestAiSuggestions()
 
-            assertTrue(viewModel().awaitState { it.aiAvailable }.aiAvailable)
+            assertFalse(off.state.value.aiRunning)
+            assertEquals(0, aiRequests.get())
+        }
+
+    @Test
+    fun `only one request to the model runs at a time, and none while saving`() =
+        runTest {
+            aiEnabled.set(true)
+            val viewModel = loaded()
+            viewModel.awaitState { it.aiAvailable }
+            // Slow enough that the second call lands while the first is still running.
+            aiResponse.set(slowly(json(aiSuggestionsJson())))
+
+            viewModel.requestAiSuggestions()
+            viewModel.requestAiSuggestions()
+            viewModel.awaitState { !it.aiRunning }
+
+            assertEquals("the second call was dropped, not queued", 1, aiRequests.get())
+
+            // Saving holds the document; a proposal applied meanwhile would not be part of what is sent.
+            patchResponse.set(slowly(json(documentJson("Renamed", "2026-02-01T00:00:00Z"))))
+            viewModel.setTitle("Renamed")
+            viewModel.save()
+            assertTrue(viewModel.state.value.saving)
+
+            viewModel.requestAiSuggestions()
+
+            assertFalse(viewModel.state.value.aiRunning)
+            assertEquals(1, aiRequests.get())
+            viewModel.awaitState { !it.saving }
         }
 
     @Test
@@ -361,6 +416,7 @@ class DocumentEditViewModelTest {
         runTest {
             aiEnabled.set(true)
             val viewModel = loaded()
+            viewModel.awaitState { it.aiAvailable }
             viewModel.requestAiSuggestions()
             val proposed = viewModel.awaitState { it.aiProposals != null }.aiProposals
 
@@ -385,6 +441,7 @@ class DocumentEditViewModelTest {
         runTest {
             aiEnabled.set(true)
             val viewModel = loaded()
+            viewModel.awaitState { it.aiAvailable }
             // How the server says the feature is off: a plain 400, whose body is not DRF's error JSON.
             aiResponse.set(
                 MockResponse
@@ -406,6 +463,7 @@ class DocumentEditViewModelTest {
         runTest {
             aiEnabled.set(true)
             val viewModel = loaded()
+            viewModel.awaitState { it.aiAvailable }
             aiResponse.set(json("""{"ai": ["Invalid AI configuration."]}""", code = 400))
 
             viewModel.requestAiSuggestions()
@@ -421,6 +479,7 @@ class DocumentEditViewModelTest {
         runTest {
             aiEnabled.set(true)
             val viewModel = loaded()
+            viewModel.awaitState { it.aiAvailable }
             aiResponse.set(
                 MockResponse
                     .Builder()
@@ -433,4 +492,9 @@ class DocumentEditViewModelTest {
 
             assertEquals(AiError.TIMEOUT, viewModel.awaitState { !it.aiRunning && it.aiError != null }.aiError)
         }
+
+    private companion object {
+        /** How long a response is held back, and how long a test waits for one it expects not to come. */
+        const val SETTLE_MILLIS = 500L
+    }
 }

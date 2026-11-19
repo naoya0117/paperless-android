@@ -25,10 +25,13 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -39,6 +42,8 @@ import org.robolectric.RobolectricTestRunner
 import java.net.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -58,6 +63,12 @@ class DocumentChatViewModelTest {
 
     /** The response to the next chat request; by default the whole answer at once. */
     private val chatResponse = AtomicReference<MockResponse?>(null)
+
+    /** Whether the server reports its AI features as on; the chat asks again to read a plain 400. */
+    private val aiEnabled = AtomicBoolean(true)
+
+    /** Counted so that a test can tell whether the view model went back to settle what a 400 meant. */
+    private val uiSettingsRequests = AtomicInteger(0)
 
     private object XorCipher : SecretCipher {
         override fun encrypt(plain: ByteArray) = plain.map { (it.toInt() xor 0x33).toByte() }.toByteArray()
@@ -94,6 +105,28 @@ class DocumentChatViewModelTest {
         .throttleBody(bytesPerPeriod, periodMillis, TimeUnit.MILLISECONDS)
         .build()
 
+    /**
+     * An answer the connection drops in the middle of. A fixed `Content-Length` makes MockWebServer close
+     * the socket halfway through the body, so the first half arrives and the rest never does.
+     */
+    private fun answerCutInHalf() =
+        MockResponse
+            .Builder()
+            .code(200)
+            .addHeader("Content-Type", "text/event-stream")
+            .addHeader("X-Api-Version", "10")
+            .body(ANSWER)
+            .onResponseBody(SocketEffect.CloseSocket())
+            .build()
+
+    /** What the server sends when AI is off, or when it does not know the document: a plain 400. */
+    private fun plainBadRequest() =
+        MockResponse
+            .Builder()
+            .code(400)
+            .body("AI is required for this feature")
+            .build()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -102,8 +135,13 @@ class DocumentChatViewModelTest {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val path = request.url.encodedPath
                     return when {
-                        path == "/api/ui_settings/" ->
-                            json("""{"user": {"id": 3, "username": "alice"}, "settings": {"ai_enabled": true}}""")
+                        path == "/api/ui_settings/" -> {
+                            uiSettingsRequests.incrementAndGet()
+                            json(
+                                """{"user": {"id": 3, "username": "alice"},""" +
+                                    """ "settings": {"ai_enabled": ${aiEnabled.get()}}}""",
+                            )
+                        }
                         path == "/api/documents/chat/" -> {
                             questions += request.body?.utf8().orEmpty()
                             chatResponse.get() ?: streamedAnswer()
@@ -260,6 +298,148 @@ class DocumentChatViewModelTest {
             viewModel.send()
 
             assertEquals(emptyList<String>(), questions)
+        }
+
+    @Test
+    fun `a partial answer is kept when the stream fails`() =
+        runTest {
+            signIn()
+            chatResponse.set(answerCutInHalf())
+            val viewModel = viewModel()
+
+            viewModel.ask("Who sent this?")
+
+            val failed = viewModel.awaitState { !it.streaming }.only
+            assertNotNull("the connection dropped mid-answer", failed.error)
+            assertTrue(failed.answer, failed.answer.isNotEmpty())
+            assertTrue(failed.answer, ANSWER.startsWith(failed.answer))
+            assertNotEquals("only part of it arrived", ANSWER, failed.answer)
+        }
+
+    @Test
+    fun `an answer finishing after it was stopped does not clear the one that replaced it`() =
+        runTest {
+            signIn()
+            chatResponse.set(streamedAnswer(LONG_ANSWER, bytesPerPeriod = 8, periodMillis = 200))
+            val viewModel = viewModel()
+            viewModel.ask("Summarise it")
+            viewModel.awaitState { it.streaming && it.turns[0].answer.isNotEmpty() }
+
+            // Stopped and asked again at once: the first request is still unwinding on its own thread.
+            viewModel.stop()
+            viewModel.ask("And the total?")
+            assertEquals(1, viewModel.state.value.answering)
+
+            // Long enough for the cancelled request to reach its end and try to clear the flag.
+            withContext(Dispatchers.Default) { delay(1_000) }
+            assertEquals("the stopped answer must not end the one after it", 1, viewModel.state.value.answering)
+            assertTrue(
+                viewModel.state.value.turns[1]
+                    .answer
+                    .isNotEmpty(),
+            )
+            viewModel.stop()
+        }
+
+    @Test
+    fun `retrying an earlier turn shows its progress there, not on the last one`() =
+        runTest {
+            signIn()
+            chatResponse.set(json("""{"detail": "You do not have permission."}""", code = 403))
+            val viewModel = viewModel()
+            viewModel.ask("Who sent this?")
+            viewModel.awaitState { !it.streaming }
+            chatResponse.set(null)
+            viewModel.ask("What is the total?")
+            viewModel.awaitState { !it.streaming && it.turns[1].answer.isNotEmpty() }
+
+            chatResponse.set(streamedAnswer(LONG_ANSWER, bytesPerPeriod = 8, periodMillis = 200))
+            viewModel.retry(0)
+
+            val retrying = viewModel.awaitState { it.turns[0].answer.isNotEmpty() }
+            assertEquals(0, retrying.answering)
+            assertEquals("the failure is cleared when it is asked again", null, retrying.turns[0].error)
+            assertEquals("the later turn is untouched", ANSWER, retrying.turns[1].answer)
+            viewModel.stop()
+        }
+
+    @Test
+    fun `an earlier turn cannot be retried while another answer is arriving`() =
+        runTest {
+            signIn()
+            chatResponse.set(json("""{"detail": "You do not have permission."}""", code = 403))
+            val viewModel = viewModel()
+            viewModel.ask("Who sent this?")
+            viewModel.awaitState { !it.streaming }
+            chatResponse.set(streamedAnswer(LONG_ANSWER, bytesPerPeriod = 8, periodMillis = 200))
+            viewModel.ask("What is the total?")
+            viewModel.awaitState { it.streaming && it.turns[1].answer.isNotEmpty() }
+
+            viewModel.retry(0)
+
+            assertEquals("the arriving answer keeps the turn", 1, viewModel.state.value.answering)
+            assertEquals(
+                AiError.FORBIDDEN,
+                viewModel.state.value.turns[0]
+                    .error,
+            )
+            assertEquals(2, questions.size)
+            viewModel.stop()
+        }
+
+    @Test
+    fun `a plain 400 from a server that still has AI on is not reported as AI being off`() =
+        runTest {
+            signIn()
+            chatResponse.set(plainBadRequest())
+            val viewModel = viewModel()
+            val asked = uiSettingsRequests.get()
+
+            viewModel.ask("Who sent this?")
+
+            // The same 400 means "AI is off" and "no such document"; the server settles which.
+            assertEquals(AiError.OTHER, viewModel.awaitState { !it.streaming }.only.error)
+            assertTrue(uiSettingsRequests.get() > asked)
+        }
+
+    @Test
+    fun `a plain 400 from a server with AI switched off is reported as such`() =
+        runTest {
+            signIn()
+            aiEnabled.set(false)
+            chatResponse.set(plainBadRequest())
+            val viewModel = viewModel()
+
+            viewModel.ask("Who sent this?")
+
+            assertEquals(AiError.DISABLED, viewModel.awaitState { !it.streaming }.only.error)
+        }
+
+    @Test
+    fun `an answer that comes back empty leaves the turn, so it can be asked again`() =
+        runTest {
+            signIn()
+            chatResponse.set(
+                MockResponse
+                    .Builder()
+                    .code(200)
+                    .addHeader("Content-Type", "text/event-stream")
+                    .body("")
+                    .build(),
+            )
+            val viewModel = viewModel()
+
+            viewModel.ask("Who sent this?")
+
+            val empty = viewModel.awaitState { !it.streaming }
+            assertEquals("", empty.only.answer)
+            assertEquals("nothing failed; the server simply said nothing", null, empty.only.error)
+            assertEquals(emptyList<ChatReference>(), empty.only.references)
+
+            chatResponse.set(null)
+            viewModel.retry(0)
+
+            assertEquals(ANSWER, viewModel.awaitState { !it.streaming && it.only.answer.isNotEmpty() }.only.answer)
         }
 
     private companion object {

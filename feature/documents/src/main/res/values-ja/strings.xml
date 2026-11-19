@@ -164,13 +164,15 @@
     <string name="chat_hint">質問を入力</string>
     <string name="chat_send">送信</string>
     <string name="chat_stop">回答を止める</string>
+    <string name="chat_answering">回答の生成中</string>
+    <string name="chat_no_answer">回答は届きませんでした。</string>
     <string name="chat_references">参照した文書</string>
     <string name="chat_open_document">「%1$s」を開く</string>
     <!-- How long the question is, shown only near the limit: 3900 / 4000. -->
     <string name="chat_counter">%1$d / %2$d</string>
     <string name="ai_error_disabled">このサーバーでは AI 機能が無効になっています。</string>
     <string name="ai_error_misconfigured">このサーバーの AI 設定に問題があります。管理者にお問い合わせください。</string>
-    <string name="ai_error_forbidden">この文書で AI を使う権限がありません。</string>
+    <string name="ai_error_forbidden">ここで AI を使う権限がありません。</string>
     <string name="ai_error_sign_in">AI を使うには、もう一度サインインしてください。</string>
     <string name="ai_error_timeout">言語モデルの応答に時間がかかりすぎました。もう一度お試しください。</string>
     <string name="ai_error_no_response">サーバーから時間内に応答がありませんでした。しばらくしてから、もう一度お試しください。</string>

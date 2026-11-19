@@ -61,25 +61,30 @@ class DrawerViewModel
             }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
         init {
-            // Again whenever the saved views were refreshed (e.g. pull to refresh, or once back online).
+            // Again whenever the saved views were refreshed (e.g. pull to refresh, or once back online), so
+            // a menu built while offline fills in later.
             viewModelScope.launch {
                 labels.savedViews.refreshedAt
                     .distinctUntilChanged()
-                    .collect { fetchSidebar() }
-            }
-            // Once: this view model is made anew for each account, so it never outlives its server.
-            viewModelScope.launch {
-                mutableAiEnabled.value =
-                    try {
-                        ai.isEnabled()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (
-                        @Suppress("TooGenericExceptionCaught") _: Exception,
-                    ) {
-                        false
+                    .collect {
+                        fetchSidebar()
+                        fetchAiEnabled()
                     }
             }
+        }
+
+        /** Keeps what was known when the request fails: the AI did not go away because we are offline. */
+        private suspend fun fetchAiEnabled() {
+            mutableAiEnabled.value =
+                try {
+                    ai.isEnabled()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (
+                    @Suppress("TooGenericExceptionCaught") _: Exception,
+                ) {
+                    mutableAiEnabled.value
+                }
         }
 
         private suspend fun fetchSidebar() {

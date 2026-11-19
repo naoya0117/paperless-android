@@ -45,6 +45,12 @@ private const val BAD_GATEWAY = 502
 private const val REQUEST_TIMEOUT = 408
 
 /**
+ * A reverse proxy gave up waiting for the server. Likelier than 503 in front of a default nginx, whose
+ * `proxy_read_timeout` of 60 s is shorter than the 120 s the server gives the model.
+ */
+private const val GATEWAY_TIMEOUT = 504
+
+/**
  * The reason behind a failed AI call. A plain 400 is how the server says AI is off; it names the field `ai`
  * when the configuration itself is wrong.
  */
@@ -64,7 +70,7 @@ internal fun Throwable.toAiError(): AiError =
         is PaperlessException.Network -> AiError.CONNECTION
         is PaperlessException.Http ->
             when (statusCode) {
-                MODEL_TIMEOUT, REQUEST_TIMEOUT -> AiError.TIMEOUT
+                MODEL_TIMEOUT, REQUEST_TIMEOUT, GATEWAY_TIMEOUT -> AiError.TIMEOUT
                 BAD_GATEWAY -> AiError.BACKEND
                 else -> if (this is PaperlessException.Http.ServerError) AiError.SERVER else AiError.OTHER
             }

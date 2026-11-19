@@ -166,13 +166,15 @@
     <string name="chat_hint">Ask a question</string>
     <string name="chat_send">Send</string>
     <string name="chat_stop">Stop answering</string>
+    <string name="chat_answering">Answering</string>
+    <string name="chat_no_answer">No answer arrived.</string>
     <string name="chat_references">Documents used</string>
     <string name="chat_open_document">Open “%1$s”</string>
     <!-- How long the question is, shown only near the limit: 3900 / 4000. -->
     <string name="chat_counter">%1$d / %2$d</string>
     <string name="ai_error_disabled">The AI features are switched off on this server.</string>
     <string name="ai_error_misconfigured">The AI is not set up correctly on this server. Ask an administrator.</string>
-    <string name="ai_error_forbidden">You may not use the AI for this document.</string>
+    <string name="ai_error_forbidden">You may not use the AI here.</string>
     <string name="ai_error_sign_in">Sign in again to use the AI.</string>
     <string name="ai_error_timeout">The language model took too long. Try again.</string>
     <string name="ai_error_no_response">The server did not respond in time. Try again in a moment.</string>

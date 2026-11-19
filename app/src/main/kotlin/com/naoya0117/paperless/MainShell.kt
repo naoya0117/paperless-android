@@ -647,12 +647,15 @@ fun MainShell(
                                         NavType.LongType
                                 },
                             ),
-                    ) {
+                    ) { entry ->
                         DocumentViewerScreen(
                             onBack = { navController.popBackStack() },
                             onEdit = { id -> navController.navigate("document/$id/edit") },
+                            // Once only: the menu item stays tappable while the chat screen slides in.
                             onChat = { id ->
-                                navController.navigate("chat?${DocumentChatViewModel.DOCUMENT_ID_ARGUMENT}=$id")
+                                if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                    navController.navigate("chat?${DocumentChatViewModel.DOCUMENT_ID_ARGUMENT}=$id")
+                                }
                             },
                         )
                     }
@@ -665,10 +668,15 @@ fun MainShell(
                                     defaultValue = DocumentChatViewModel.ALL_DOCUMENTS
                                 },
                             ),
-                    ) {
+                    ) { entry ->
                         DocumentChatScreen(
                             onBack = dropUnlessResumed { navController.navigateUp() },
-                            onOpenDocument = { id -> navController.navigate("document/$id") },
+                            // Once only: a second tap on a reference must not open the document twice.
+                            onOpenDocument = { id ->
+                                if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                    navController.navigate("document/$id")
+                                }
+                            },
                         )
                     }
                     composable(
