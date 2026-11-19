@@ -37,7 +37,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.coroutineContext
 
 internal class DocumentsApiImpl(
     private val service: DocumentService,
