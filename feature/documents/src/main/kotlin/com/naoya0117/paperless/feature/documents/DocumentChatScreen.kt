@@ -49,6 +49,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.naoya0117.paperless.core.model.ChatReference
 import com.naoya0117.paperless.core.model.MAX_CHAT_QUESTION_LENGTH
+import com.naoya0117.paperless.core.model.chatLength
 
 /**
  * Asking the server's language model about the open document, or about every document the user may view. The
@@ -236,8 +237,12 @@ private fun ChatInput(
                 maxLines = INPUT_MAX_LINES,
                 // Only near the limit: the number is noise until it matters.
                 supportingText =
-                    if (input.length >= COUNTER_FROM) {
-                        { Text(stringResource(R.string.chat_counter, input.length, MAX_CHAT_QUESTION_LENGTH)) }
+                    if (input.chatLength() >= COUNTER_FROM) {
+                        {
+                            Text(
+                                stringResource(R.string.chat_counter, input.chatLength(), MAX_CHAT_QUESTION_LENGTH),
+                            )
+                        }
                     } else {
                         null
                     },

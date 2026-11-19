@@ -10,6 +10,7 @@ import com.naoya0117.paperless.core.model.AccountTls
 import com.naoya0117.paperless.core.model.AuthToken
 import com.naoya0117.paperless.core.model.ChatReference
 import com.naoya0117.paperless.core.model.MAX_CHAT_QUESTION_LENGTH
+import com.naoya0117.paperless.core.model.chatLength
 import com.naoya0117.paperless.core.testing.TestViewModels
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -69,6 +70,9 @@ class DocumentChatViewModelTest {
 
     /** Counted so that a test can tell whether the view model went back to settle what a 400 meant. */
     private val uiSettingsRequests = AtomicInteger(0)
+
+    /** Set to make reading the AI flag fail, e.g. to leave a plain 400 unexplained. */
+    private val uiSettingsFailure = AtomicReference<MockResponse?>(null)
 
     private object XorCipher : SecretCipher {
         override fun encrypt(plain: ByteArray) = plain.map { (it.toInt() xor 0x33).toByte() }.toByteArray()
@@ -137,6 +141,7 @@ class DocumentChatViewModelTest {
                     return when {
                         path == "/api/ui_settings/" -> {
                             uiSettingsRequests.incrementAndGet()
+                            uiSettingsFailure.get()?.let { return it }
                             json(
                                 """{"user": {"id": 3, "username": "alice"},""" +
                                     """ "settings": {"ai_enabled": ${aiEnabled.get()}}}""",
@@ -293,6 +298,13 @@ class DocumentChatViewModelTest {
             viewModel.setInput("x".repeat(MAX_CHAT_QUESTION_LENGTH + 100))
             assertEquals(MAX_CHAT_QUESTION_LENGTH, viewModel.state.value.input.length)
 
+            // Counted as the server counts: an emoji is one character to it, two UTF-16 units to Kotlin.
+            val emoji = "\uD83D\uDCC4"
+            viewModel.setInput(emoji.repeat(MAX_CHAT_QUESTION_LENGTH + 100))
+            val capped = viewModel.state.value.input
+            assertEquals(MAX_CHAT_QUESTION_LENGTH, capped.chatLength())
+            assertTrue("a character is never cut in half", capped.endsWith(emoji))
+
             viewModel.setInput("   ")
             assertFalse(viewModel.state.value.canSend)
             viewModel.send()
@@ -413,6 +425,22 @@ class DocumentChatViewModelTest {
             viewModel.ask("Who sent this?")
 
             assertEquals(AiError.DISABLED, viewModel.awaitState { !it.streaming }.only.error)
+        }
+
+    @Test
+    fun `a plain 400 is not blamed on the server switching AI off when that cannot be checked`() =
+        runTest {
+            signIn()
+            val viewModel = viewModel()
+            // Only after signing in: the flag is read once while the screen opens.
+            chatResponse.set(plainBadRequest())
+            uiSettingsFailure.set(MockResponse.Builder().code(500).build())
+
+            viewModel.ask("Who sent this?")
+
+            // Saying the feature is switched off would be a guess, and the wrong one if the server is simply
+            // unreachable for a moment.
+            assertEquals(AiError.OTHER, viewModel.awaitState { !it.streaming }.only.error)
         }
 
     @Test

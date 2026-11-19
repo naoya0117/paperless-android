@@ -12,6 +12,7 @@ import com.naoya0117.paperless.core.model.HistoryEntry
 import com.naoya0117.paperless.core.model.MAX_CHAT_QUESTION_LENGTH
 import com.naoya0117.paperless.core.model.Note
 import com.naoya0117.paperless.core.model.Page
+import com.naoya0117.paperless.core.model.chatLength
 import com.naoya0117.paperless.core.network.DocumentFile
 import com.naoya0117.paperless.core.network.DocumentFileKind
 import com.naoya0117.paperless.core.network.DocumentsApi
@@ -109,7 +110,7 @@ internal class DocumentsApiImpl(
         documentId: Long?,
     ): Flow<ChatChunk> {
         require(question.isNotBlank()) { "A chat question must not be blank" }
-        require(question.length <= MAX_CHAT_QUESTION_LENGTH) {
+        require(question.chatLength() <= MAX_CHAT_QUESTION_LENGTH) {
             "A chat question must be at most $MAX_CHAT_QUESTION_LENGTH characters"
         }
         return channelFlow {

@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.naoya0117.paperless.core.data.AiRepository
 import com.naoya0117.paperless.core.model.ChatChunk
 import com.naoya0117.paperless.core.model.ChatReference
-import com.naoya0117.paperless.core.model.MAX_CHAT_QUESTION_LENGTH
+import com.naoya0117.paperless.core.model.takeChatQuestion
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -72,7 +72,7 @@ class DocumentChatViewModel
 
         fun setInput(value: String) {
             // The server rejects anything longer; the field stops there rather than failing later.
-            mutableState.update { it.copy(input = value.take(MAX_CHAT_QUESTION_LENGTH)) }
+            mutableState.update { it.copy(input = value.takeChatQuestion()) }
         }
 
         /** Asks what was typed. Ignored while an answer is still arriving, or when nothing was typed. */
@@ -136,12 +136,21 @@ class DocumentChatViewModel
          * and the body saying which is already gone by here. Asking the server settles it; a server that
          * still has AI on means something else went wrong, not that the feature is unavailable.
          */
-        private suspend fun AiError.confirmed(): AiError =
-            if (this == AiError.DISABLED && runCatching { ai.isEnabled() }.getOrDefault(false)) {
-                AiError.OTHER
-            } else {
-                this
-            }
+        private suspend fun AiError.confirmed(): AiError {
+            if (this != AiError.DISABLED) return this
+            val enabled =
+                try {
+                    ai.isEnabled()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (
+                    @Suppress("TooGenericExceptionCaught") _: Exception,
+                ) {
+                    // Could not ask: say that it did not work, never that the server switched the feature off.
+                    return AiError.OTHER
+                }
+            return if (enabled) AiError.OTHER else AiError.DISABLED
+        }
 
         private fun ChatState.withTurn(
             index: Int,

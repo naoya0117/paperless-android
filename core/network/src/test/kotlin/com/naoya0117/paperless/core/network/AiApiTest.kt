@@ -142,6 +142,23 @@ class AiApiTest {
         }
 
     @Test
+    fun `the limit counts characters as the server does, not as Kotlin does`() =
+        runTest {
+            // The server counts code points, Kotlin UTF-16 units: an emoji is one character but two units,
+            // so counting units would refuse a question of half the allowed length.
+            val emoji = "\uD83D\uDCC4" // 📄
+            val allowed = emoji.repeat(MAX_CHAT_QUESTION_LENGTH)
+            assertEquals(2 * MAX_CHAT_QUESTION_LENGTH, allowed.length)
+
+            server.enqueue(streamResponse("Yes."))
+            val answered = client().documents.chat(allowed).toList()
+            assertEquals("Yes.", answered.filterIsInstance<ChatChunk.Text>().joinToString("") { it.text })
+
+            assertFailsWith<IllegalArgumentException> { client().documents.chat(allowed + emoji) }
+            assertEquals("nothing is sent for a question the server would refuse", 1, server.requestCount)
+        }
+
+    @Test
     fun `cancelling the collector ends the request`() =
         runTest(timeout = 30.seconds) {
             // The server sends half the answer and then stops without closing the socket, so the read

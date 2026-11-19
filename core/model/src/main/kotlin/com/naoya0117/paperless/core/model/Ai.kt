@@ -45,5 +45,19 @@ sealed interface ChatChunk {
     ) : ChatChunk
 }
 
-/** The longest question the server accepts (`ChatStreamingSerializer.q`). */
+/** The longest question the server accepts (`ChatStreamingSerializer.q`), counted as [chatLength] counts. */
 const val MAX_CHAT_QUESTION_LENGTH: Int = 4000
+
+/**
+ * The length of a question as the server counts it. Kotlin counts UTF-16 units, so an emoji or any other
+ * character outside the basic plane would count twice and a question be refused at half the allowed length.
+ */
+fun String.chatLength(): Int = codePointCount(0, length)
+
+/** The question cut to [MAX_CHAT_QUESTION_LENGTH], never between the two halves of one character. */
+fun String.takeChatQuestion(): String =
+    if (chatLength() <= MAX_CHAT_QUESTION_LENGTH) {
+        this
+    } else {
+        substring(0, offsetByCodePoints(0, MAX_CHAT_QUESTION_LENGTH))
+    }
