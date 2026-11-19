@@ -14,4 +14,10 @@ public interface ServerApi {
 
     /** Which saved views the user shows on the dashboard and in the sidebar (from `GET /api/ui_settings/`). */
     public suspend fun fetchSavedViewVisibility(): SavedViewVisibility
+
+    /**
+     * Whether the server has its language model features turned on (from `GET /api/ui_settings/`); when it
+     * does not, [DocumentsApi.aiSuggestions] and [DocumentsApi.chat] answer 400.
+     */
+    public suspend fun fetchAiEnabled(): Boolean
 }

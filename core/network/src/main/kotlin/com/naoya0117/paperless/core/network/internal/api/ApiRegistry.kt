@@ -46,6 +46,7 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.create
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Creates the HTTP client and API implementations for one [config], lazily on first use.
@@ -69,10 +70,22 @@ internal class ApiRegistry(
             .build()
     }
 
+    /**
+     * The AI endpoints wait for the server's language model, which the server itself gives 120 s by
+     * default (`PAPERLESS_AI_LLM_REQUEST_TIMEOUT`), so the usual read timeout would cut them off first.
+     */
+    private val aiRetrofit: Retrofit by lazy {
+        val timeouts = config.timeouts.copy(read = maxOf(config.timeouts.read, AI_READ_TIMEOUT))
+        retrofit
+            .newBuilder()
+            .client(OkHttpClientFactory.create(config.copy(timeouts = timeouts), baseClient))
+            .build()
+    }
+
     val auth: AuthApi by lazy { AuthApiImpl(retrofit.create()) }
     val server: ServerApi by lazy { ServerApiImpl(retrofit.create(), config.apiVersion) }
 
-    val documents: DocumentsApi by lazy { DocumentsApiImpl(retrofit.create()) }
+    val documents: DocumentsApi by lazy { DocumentsApiImpl(retrofit.create(), aiRetrofit.create()) }
     val tasks: TasksApi by lazy { TasksApiImpl(retrofit.create()) }
     val bulk: BulkApi by lazy { BulkApiImpl(retrofit.create()) }
     val trash: TrashApi by lazy { TrashApiImpl(retrofit.create()) }
@@ -199,4 +212,8 @@ internal class ApiRegistry(
             supportsNameFilter,
             supportedOrderings,
         )
+
+    private companion object {
+        val AI_READ_TIMEOUT = 180.seconds
+    }
 }

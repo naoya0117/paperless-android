@@ -16,7 +16,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import java.time.LocalDate
 
 /** API v8+: `user` is an object. */
 @Serializable
@@ -107,7 +106,7 @@ internal fun SuggestionsDto.toModel() =
         tagIds = tags,
         documentTypeIds = documentTypes,
         storagePathIds = storagePaths,
-        dates = dates.mapNotNull { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() },
+        dates = dates.toLocalDates(),
     )
 
 @Serializable
