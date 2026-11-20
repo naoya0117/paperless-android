@@ -161,7 +161,7 @@ private fun Turn(
             Text(turn.question, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
         }
         // Not a live region: a screen reader would start the answer over at every piece that arrives.
-        if (turn.answer.isNotEmpty()) Text(turn.answer)
+        if (turn.answer.isNotEmpty()) AnswerText(turn.answer)
         when {
             // Below what did arrive: an answer that broke off halfway is still worth reading.
             turn.error != null -> {
