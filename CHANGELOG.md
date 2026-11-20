@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reviews and CI are there, CI runs on CircleCI (`.circleci/config.yml`) instead of Gitea Actions, and merging to
   `main` pushes `main` and a new release tag to the GitHub mirror, where the release is still built and published
 
+### Fixed
+
+- A text field no longer jumps away from the keyboard as it opens: the app asked to draw edge to edge without
+  telling the system to resize for the keyboard, so its insets reached the app late or not at all
+
 ## [0.3.0] - 2026-11-17
 
 ### Added
