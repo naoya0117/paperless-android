@@ -9,8 +9,10 @@ import com.naoya0117.paperless.core.model.TaskStatus
 import com.naoya0117.paperless.core.model.TaskType
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +23,7 @@ import org.junit.Before
 import org.junit.Test
 import java.time.LocalDate
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class UploadAndTasksApiTest {
     private val server = MockWebServer()
@@ -198,20 +201,26 @@ class UploadAndTasksApiTest {
     @Test
     fun `awaitCompletion returns the last state on timeout`() =
         runBlocking {
-            repeat(50) {
-                server.enqueue(
-                    MockResponse
-                        .Builder()
-                        .code(200)
-                        .body(
-                            """{"count": 1, "next": null, "results": [{"id": 1, "task_id": "t", "status": "STARTED"}]}""",
-                        ).build(),
-                )
-            }
+            val started = """{"count": 1, "next": null, "results": [{"id": 1, "task_id": "t", "status": "STARTED"}]}"""
+            // Answers every poll, so the wait ends on the timeout however many polls happen to fit in it.
+            server.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse =
+                        MockResponse
+                            .Builder()
+                            .code(200)
+                            .body(started)
+                            .build()
+                }
 
-            val result = client().tasks.awaitCompletion("t", pollInterval = 10.milliseconds, timeout = 30.milliseconds)
+            // Seconds, not milliseconds: a timeout tight enough to race the first round trip loses that race
+            // on a loaded machine, and the wait then times out having seen nothing.
+            val result = client().tasks.awaitCompletion("t", pollInterval = 10.milliseconds, timeout = 2.seconds)
 
-            val last = (result as TaskWaitResult.TimedOut).lastSeen!!
+            val last =
+                checkNotNull((result as TaskWaitResult.TimedOut).lastSeen) {
+                    "the wait timed out before the first poll came back"
+                }
             assertEquals(TaskStatus.STARTED, last.status)
             assertFalse(last.status.isFinished)
         }
