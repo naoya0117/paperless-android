@@ -54,4 +54,8 @@
     <string name="about_libraries">オープンソースのライブラリ</string>
     <string name="about_libraries_failed">ライブラリの一覧を読み込めませんでした</string>
     <string name="about_open_failed">リンクを開けるアプリがありません</string>
+    <string name="ok">OK</string>
+    <string name="drawer_chat_unavailable">利用できません</string>
+    <string name="ai_unavailable_disabled">このサーバーでは AI 機能が無効になっています。管理者が有効にすると使えるようになります。</string>
+    <string name="ai_unavailable_unknown">このサーバーが AI 機能を提供しているか、まだ確認できていません。接続を確認してから、一覧を更新してください。</string>
 </resources>

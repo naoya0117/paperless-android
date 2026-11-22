@@ -9,13 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The server's AI features, offered only when the server has them enabled
-  (`settings.ai_enabled` in `GET /api/ui_settings/`):
+- The server's AI features, where the server has them enabled (`settings.ai_enabled` in
+  `GET /api/ui_settings/`):
   - Editing a document: AI suggestions for its title, correspondent, document type, storage path, tags and
     created date, each applied to the form by tapping it and stored with the usual Save
   - Chat about a document, or about every document you may view: the answer streams in as the model writes
     it, the headings, lists, emphasis and code it writes are rendered rather than shown as markup, and the
     documents it drew on are listed under it and open from there
+  - The menu lists the chat whichever the server answers, dimmed where there is no AI or where the app has
+    not been able to ask yet (started offline, say), and a tap then says which of the two it is
 
 ### Changed
 

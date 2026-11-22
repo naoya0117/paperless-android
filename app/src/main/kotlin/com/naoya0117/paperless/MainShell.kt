@@ -71,6 +71,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -237,6 +238,17 @@ fun MainShell(
         )
     }
 
+    /** The reason the AI cannot be asked, while that is being shown; `null` when no such dialog is up. */
+    var aiUnavailable by rememberSaveable { mutableStateOf<Int?>(null) }
+    aiUnavailable?.let { reason ->
+        AlertDialog(
+            onDismissRequest = { aiUnavailable = null },
+            title = { Text(stringResource(R.string.drawer_chat)) },
+            text = { Text(stringResource(reason)) },
+            confirmButton = { TextButton(onClick = { aiUnavailable = null }) { Text(stringResource(R.string.ok)) } },
+        )
+    }
+
     val snackbar = remember { SnackbarHostState() }
     val enqueue = rememberUploadStarter(uploads)
     // Files shared to the app: queued at once (the permission to read them ends with the activity).
@@ -365,12 +377,17 @@ fun MainShell(
                     scope.launch { drawerState.close() }
                     if (navController.currentDestination?.route in TAB_ROUTES) navController.navigate(TRASH_ROUTE)
                 },
-                // Only where the server has AI; without an ID the chat is about every document.
-                onChat =
-                    {
-                        scope.launch { drawerState.close() }
-                        if (navController.currentDestination?.route in TAB_ROUTES) navController.navigate("chat")
-                    }.takeIf { aiEnabled },
+                // Without an ID the chat is about every document.
+                onChat = {
+                    scope.launch { drawerState.close() }
+                    val onTab = navController.currentDestination?.route in TAB_ROUTES
+                    when (aiEnabled) {
+                        true -> if (onTab) navController.navigate("chat")
+                        false -> aiUnavailable = R.string.ai_unavailable_disabled
+                        null -> aiUnavailable = R.string.ai_unavailable_unknown
+                    }
+                },
+                chatEnabled = aiEnabled == true,
                 savedViews = savedViews,
                 onSavedView = { view ->
                     scope.launch { drawerState.close() }
@@ -848,6 +865,9 @@ private fun InboxButton(
 
 private const val MAX_BADGE = 99
 
+/** What Material 3 dims a disabled control's content to. */
+private const val DISABLED_ALPHA = 0.38f
+
 @Composable
 private fun Drawer(
     account: Account,
@@ -856,8 +876,9 @@ private fun Drawer(
     onAddAccount: () -> Unit,
     onUploads: () -> Unit,
     onTrash: () -> Unit,
-    /** `null` where the server has no AI. */
-    onChat: (() -> Unit)?,
+    onChat: () -> Unit,
+    /** Whether the chat can be opened; it is listed either way, and says why when it cannot. */
+    chatEnabled: Boolean,
     savedViews: List<SavedView>,
     onSavedView: (SavedView) -> Unit,
     onLabels: (LabelKind) -> Unit,
@@ -959,15 +980,26 @@ private fun Drawer(
                 onClick = onTrash,
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
-            onChat?.let {
-                NavigationDrawerItem(
-                    label = { Text(stringResource(R.string.drawer_chat)) },
-                    icon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
-                    selected = false,
-                    onClick = it,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                )
-            }
+            // Listed whether or not the server has AI: a menu that loses an entry while offline reads as
+            // though the feature were gone. Dimmed, but still tappable, so a tap can say why.
+            val unavailable = stringResource(R.string.drawer_chat_unavailable)
+            NavigationDrawerItem(
+                label = { Text(stringResource(R.string.drawer_chat)) },
+                icon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                selected = false,
+                onClick = onChat,
+                colors =
+                    if (chatEnabled) {
+                        NavigationDrawerItemDefaults.colors()
+                    } else {
+                        val dimmed = MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_ALPHA)
+                        NavigationDrawerItemDefaults.colors(unselectedIconColor = dimmed, unselectedTextColor = dimmed)
+                    },
+                modifier =
+                    Modifier
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .semantics { if (!chatEnabled) stateDescription = unavailable },
+            )
             HorizontalDivider()
             if (savedViews.isNotEmpty()) {
                 Text(

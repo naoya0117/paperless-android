@@ -32,10 +32,13 @@ class DrawerViewModel
         /** The views the user shows in the web UI's sidebar, in that order; `null` if unknown (e.g. offline). */
         private val sidebarIds = MutableStateFlow<List<Long>?>(null)
 
-        private val mutableAiEnabled = MutableStateFlow(false)
+        private val mutableAiEnabled = MutableStateFlow<Boolean?>(null)
 
-        /** Whether the server offers its AI features; the chat is listed only then. */
-        val aiEnabled: StateFlow<Boolean> = mutableAiEnabled.asStateFlow()
+        /**
+         * Whether the server offers its AI features, or `null` while no answer has arrived yet (e.g. started
+         * offline). The menu tells the two apart: a server that said no is not the same as not having asked.
+         */
+        val aiEnabled: StateFlow<Boolean?> = mutableAiEnabled.asStateFlow()
 
         /** Every saved view, by name (e.g. for titles). */
         val allSavedViews: StateFlow<List<SavedView>> =
