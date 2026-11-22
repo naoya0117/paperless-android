@@ -37,6 +37,7 @@
     <string name="drawer_accounts_shown">Accounts shown</string>
     <string name="drawer_accounts_hidden">Accounts hidden</string>
     <string name="drawer_trash">Trash</string>
+    <string name="drawer_chat">Ask the AI</string>
     <string name="title_home">Home</string>
     <string name="upload_combine_title">Put the images together?</string>
     <string name="upload_combine">One document</string>
@@ -64,4 +65,6 @@
     <string name="about_libraries">Open source libraries</string>
     <string name="about_libraries_failed">The list of libraries could not be read</string>
     <string name="about_open_failed">No app to open the link</string>
+    <string name="drawer_chat_unavailable">Unavailable</string>
+    <string name="ai_unavailable_disabled">This server has its AI features switched off. An administrator can turn them on.</string>
 </resources>

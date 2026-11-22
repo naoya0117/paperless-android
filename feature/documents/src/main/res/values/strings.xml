@@ -154,4 +154,33 @@
     <string name="date_from">From %1$s</string>
     <string name="date_until">Until %1$s</string>
     <string name="documents_no_filter_results">No documents match these filters.</string>
+    <string name="edit_ai_suggest">Get AI suggestions</string>
+    <string name="edit_ai_title">AI suggestions</string>
+    <string name="edit_ai_nothing">Nothing to suggest that is not already filled in.</string>
+    <string name="edit_ai_apply">Apply %1$s</string>
+    <string name="viewer_chat">Ask about this document</string>
+    <string name="chat_title_document">About this document</string>
+    <string name="chat_title_all">About all documents</string>
+    <string name="chat_empty_document">Ask the AI about this document.</string>
+    <string name="chat_empty_all">Ask the AI about the documents you may view.</string>
+    <string name="chat_hint">Ask a question</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_stop">Stop answering</string>
+    <string name="chat_answering">Answering</string>
+    <string name="chat_no_answer">No answer arrived.</string>
+    <string name="chat_references">Documents used</string>
+    <string name="chat_open_document">Open “%1$s”</string>
+    <!-- How long the question is, shown only near the limit: 3900 / 4000. -->
+    <string name="chat_counter">%1$d / %2$d</string>
+    <string name="ai_error_disabled">The AI features are switched off on this server.</string>
+    <string name="ai_error_misconfigured">The AI is not set up correctly on this server. Ask an administrator.</string>
+    <string name="ai_error_forbidden">You may not use the AI here.</string>
+    <string name="ai_error_sign_in">Sign in again to use the AI.</string>
+    <string name="ai_error_timeout">The language model took too long. Try again.</string>
+    <string name="ai_error_no_response">The server did not respond in time. Try again in a moment.</string>
+    <string name="ai_error_backend">The AI service refused the request.</string>
+    <string name="ai_error_connection">Could not reach the server. Check the connection and try again.</string>
+    <string name="ai_error_server">The server reported an error. Try again later.</string>
+    <string name="ai_error_other">That did not work. Try again.</string>
+    <string name="viewer_chat_unavailable">Unavailable</string>
 </resources>

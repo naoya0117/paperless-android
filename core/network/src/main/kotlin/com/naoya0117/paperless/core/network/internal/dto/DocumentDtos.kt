@@ -87,6 +87,10 @@ internal fun DocumentDto.toModel(): Document =
 
 internal fun parseInstant(value: String): Instant = OffsetDateTime.parse(value).toInstant()
 
+/** Suggested dates are `YYYY-MM-DD` (possibly with a time); a value that does not parse is dropped. */
+internal fun List<String>.toLocalDates(): List<LocalDate> =
+    mapNotNull { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+
 internal fun JsonElement.toFieldValue(): FieldValue =
     when (this) {
         is JsonNull -> FieldValue.Empty

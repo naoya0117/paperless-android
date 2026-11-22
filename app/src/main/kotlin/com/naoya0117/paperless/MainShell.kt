@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
@@ -70,6 +71,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -120,6 +122,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.naoya0117.paperless.core.model.Account
 import com.naoya0117.paperless.core.model.SavedView
+import com.naoya0117.paperless.feature.documents.DocumentChatScreen
+import com.naoya0117.paperless.feature.documents.DocumentChatViewModel
 import com.naoya0117.paperless.feature.documents.DocumentEditScreen
 import com.naoya0117.paperless.feature.documents.DocumentEditViewModel
 import com.naoya0117.paperless.feature.documents.DocumentListMode
@@ -180,6 +184,10 @@ private val TAB_ROUTES = Tab.entries.map { it.route }.toSet()
 private const val DOCUMENT_ROUTE = "document/{${DocumentViewerViewModel.DOCUMENT_ID_ARGUMENT}}"
 private const val EDIT_ROUTE = "document/{${DocumentEditViewModel.DOCUMENT_ID_ARGUMENT}}/edit"
 
+/** Without the argument (from the drawer) the chat is about every document the user may view. */
+private const val CHAT_ROUTE =
+    "chat?${DocumentChatViewModel.DOCUMENT_ID_ARGUMENT}={${DocumentChatViewModel.DOCUMENT_ID_ARGUMENT}}"
+
 /**
  * The signed-in app: bottom tabs (home, documents) under a top bar with the drawer (hamburger menu) and, on
  * the documents tab, the inbox button; and the screens opened from them.
@@ -200,6 +208,7 @@ fun MainShell(
 ) {
     val savedViews by drawer.savedViews.collectAsStateWithLifecycle()
     val allSavedViews by drawer.allSavedViews.collectAsStateWithLifecycle()
+    val aiEnabled by drawer.aiEnabled.collectAsStateWithLifecycle()
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
@@ -216,6 +225,8 @@ fun MainShell(
     }
     // Back closes the drawer rather than the app.
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
+    // The saved views refreshing is not the only reason the AI may have been turned on since: ask on opening.
+    LaunchedEffect(drawerState.isOpen) { if (drawerState.isOpen) drawer.refreshAi() }
 
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
     if (confirmSignOut) {
@@ -226,6 +237,19 @@ fun MainShell(
                 onSignOut()
             },
             onDismiss = { confirmSignOut = false },
+        )
+    }
+
+    /** The reason the AI cannot be asked, while that is being shown; `null` when no such dialog is up. */
+    var aiUnavailable by rememberSaveable { mutableStateOf<Int?>(null) }
+    aiUnavailable?.let { reason ->
+        AlertDialog(
+            onDismissRequest = { aiUnavailable = null },
+            title = { Text(stringResource(R.string.drawer_chat)) },
+            text = { Text(stringResource(reason)) },
+            confirmButton = {
+                TextButton(onClick = { aiUnavailable = null }) { Text(stringResource(android.R.string.ok)) }
+            },
         )
     }
 
@@ -357,6 +381,19 @@ fun MainShell(
                     scope.launch { drawerState.close() }
                     if (navController.currentDestination?.route in TAB_ROUTES) navController.navigate(TRASH_ROUTE)
                 },
+                // Without an ID the chat is about every document.
+                onChat = {
+                    scope.launch { drawerState.close() }
+                    val onTab = navController.currentDestination?.route in TAB_ROUTES
+                    // Dimmed only where the server said it has no AI. While that is still unknown the chat
+                    // opens and asks for itself: it is the screen that can say why and offer to try again.
+                    if (aiEnabled == false) {
+                        aiUnavailable = R.string.ai_unavailable_disabled
+                    } else if (onTab) {
+                        navController.navigate("chat")
+                    }
+                },
+                chatEnabled = aiEnabled != false,
                 savedViews = savedViews,
                 onSavedView = { view ->
                     scope.launch { drawerState.close() }
@@ -633,10 +670,36 @@ fun MainShell(
                                         NavType.LongType
                                 },
                             ),
-                    ) {
+                    ) { entry ->
                         DocumentViewerScreen(
                             onBack = { navController.popBackStack() },
                             onEdit = { id -> navController.navigate("document/$id/edit") },
+                            // Once only: the menu item stays tappable while the chat screen slides in.
+                            onChat = { id ->
+                                if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                    navController.navigate("chat?${DocumentChatViewModel.DOCUMENT_ID_ARGUMENT}=$id")
+                                }
+                            },
+                        )
+                    }
+                    composable(
+                        CHAT_ROUTE,
+                        arguments =
+                            listOf(
+                                navArgument(DocumentChatViewModel.DOCUMENT_ID_ARGUMENT) {
+                                    type = NavType.LongType
+                                    defaultValue = DocumentChatViewModel.ALL_DOCUMENTS
+                                },
+                            ),
+                    ) { entry ->
+                        DocumentChatScreen(
+                            onBack = dropUnlessResumed { navController.navigateUp() },
+                            // Once only: a second tap on a reference must not open the document twice.
+                            onOpenDocument = { id ->
+                                if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                    navController.navigate("document/$id")
+                                }
+                            },
                         )
                     }
                     composable(
@@ -808,6 +871,9 @@ private fun InboxButton(
 
 private const val MAX_BADGE = 99
 
+/** What Material 3 dims a disabled control's content to. */
+private const val DISABLED_ALPHA = 0.38f
+
 @Composable
 private fun Drawer(
     account: Account,
@@ -816,6 +882,9 @@ private fun Drawer(
     onAddAccount: () -> Unit,
     onUploads: () -> Unit,
     onTrash: () -> Unit,
+    onChat: () -> Unit,
+    /** Whether the chat can be opened; it is listed either way, and says why when it cannot. */
+    chatEnabled: Boolean,
     savedViews: List<SavedView>,
     onSavedView: (SavedView) -> Unit,
     onLabels: (LabelKind) -> Unit,
@@ -916,6 +985,26 @@ private fun Drawer(
                 selected = false,
                 onClick = onTrash,
                 modifier = Modifier.padding(horizontal = 12.dp),
+            )
+            // Listed whether or not the server has AI: a menu that loses an entry while offline reads as
+            // though the feature were gone. Dimmed, but still tappable, so a tap can say why.
+            val unavailable = stringResource(R.string.drawer_chat_unavailable)
+            NavigationDrawerItem(
+                label = { Text(stringResource(R.string.drawer_chat)) },
+                icon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                selected = false,
+                onClick = onChat,
+                colors =
+                    if (chatEnabled) {
+                        NavigationDrawerItemDefaults.colors()
+                    } else {
+                        val dimmed = MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_ALPHA)
+                        NavigationDrawerItemDefaults.colors(unselectedIconColor = dimmed, unselectedTextColor = dimmed)
+                    },
+                modifier =
+                    Modifier
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .semantics { if (!chatEnabled) stateDescription = unavailable },
             )
             HorizontalDivider()
             if (savedViews.isNotEmpty()) {

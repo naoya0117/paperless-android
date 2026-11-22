@@ -64,6 +64,9 @@ apksigner verify --print-certs paperless-android-0.1.0.apk
   uploading files or sharing them from other apps, several images as one document; uploads queued and sent in the
   background
 - **Organizing**: tags, correspondents, document types and storage paths; saved views
+- **AI** (only when the server has its AI features enabled): suggestions for a document's title, correspondent,
+  document type, storage path, tags and created date, applied by tapping them; chat about one document or about
+  all of them, with the answer streaming in and the documents it drew on listed under it
 - **Connections**: several accounts; password (with two-factor authentication) or API token; custom request
   headers, client certificates (mTLS) and private CA certificates
 

@@ -1,0 +1,33 @@
+{
+  "title": "Invoice 2026-04 Contoso",
+  "tags": [
+    1,
+    3
+  ],
+  "suggested_tags": [
+    "Utilities"
+  ],
+  "correspondents": [
+    2
+  ],
+  "suggested_correspondents": [
+    "Contoso Ltd."
+  ],
+  "document_types": [
+    4
+  ],
+  "suggested_document_types": [
+    "Invoice"
+  ],
+  "storage_paths": [
+    5
+  ],
+  "suggested_storage_paths": [
+    "invoices/2026"
+  ],
+  "dates": [
+    "2026-04-01",
+    "2026-04-15T00:00:00Z",
+    "sometime in April"
+  ]
+}

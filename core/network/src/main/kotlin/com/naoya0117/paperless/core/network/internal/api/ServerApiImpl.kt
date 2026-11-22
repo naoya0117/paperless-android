@@ -5,6 +5,7 @@ import com.naoya0117.paperless.core.model.SavedViewVisibility
 import com.naoya0117.paperless.core.model.ServerInfo
 import com.naoya0117.paperless.core.network.PaperlessException
 import com.naoya0117.paperless.core.network.ServerApi
+import com.naoya0117.paperless.core.network.internal.dto.toAiEnabled
 import com.naoya0117.paperless.core.network.internal.dto.toModel
 import com.naoya0117.paperless.core.network.internal.dto.toSavedViewVisibility
 import com.naoya0117.paperless.core.network.internal.service.UiSettingsService
@@ -39,5 +40,10 @@ internal class ServerApiImpl(
     override suspend fun fetchSavedViewVisibility(): SavedViewVisibility {
         val body = service.uiSettings().body() ?: throw PaperlessException.InvalidResponse("empty body")
         return body.settings.toSavedViewVisibility()
+    }
+
+    override suspend fun fetchAiEnabled(): Boolean {
+        val body = service.uiSettings().body() ?: throw PaperlessException.InvalidResponse("empty body")
+        return body.settings.toAiEnabled()
     }
 }

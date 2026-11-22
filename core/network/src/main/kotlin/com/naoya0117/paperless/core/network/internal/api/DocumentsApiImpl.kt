@@ -1,5 +1,7 @@
 package com.naoya0117.paperless.core.network.internal.api
 
+import com.naoya0117.paperless.core.model.AiSuggestions
+import com.naoya0117.paperless.core.model.ChatChunk
 import com.naoya0117.paperless.core.model.Document
 import com.naoya0117.paperless.core.model.DocumentDraft
 import com.naoya0117.paperless.core.model.DocumentMetadata
@@ -7,26 +9,38 @@ import com.naoya0117.paperless.core.model.DocumentQuery
 import com.naoya0117.paperless.core.model.DocumentSuggestions
 import com.naoya0117.paperless.core.model.DocumentUpload
 import com.naoya0117.paperless.core.model.HistoryEntry
+import com.naoya0117.paperless.core.model.MAX_CHAT_QUESTION_LENGTH
 import com.naoya0117.paperless.core.model.Note
 import com.naoya0117.paperless.core.model.Page
+import com.naoya0117.paperless.core.model.chatLength
 import com.naoya0117.paperless.core.network.DocumentFile
 import com.naoya0117.paperless.core.network.DocumentFileKind
 import com.naoya0117.paperless.core.network.DocumentsApi
 import com.naoya0117.paperless.core.network.PaperlessException
 import com.naoya0117.paperless.core.network.UploadContent
 import com.naoya0117.paperless.core.network.UploadProgress
+import com.naoya0117.paperless.core.network.internal.dto.ChatRequestDto
 import com.naoya0117.paperless.core.network.internal.dto.NoteDto
 import com.naoya0117.paperless.core.network.internal.dto.NoteRequestDto
 import com.naoya0117.paperless.core.network.internal.dto.toModel
 import com.naoya0117.paperless.core.network.internal.dto.toMultipart
 import com.naoya0117.paperless.core.network.internal.dto.toPatchBody
 import com.naoya0117.paperless.core.network.internal.dto.toQueryMap
+import com.naoya0117.paperless.core.network.internal.http.ChatStream
 import com.naoya0117.paperless.core.network.internal.http.UploadRequestBody
 import com.naoya0117.paperless.core.network.internal.http.fileNameFromContentDisposition
+import com.naoya0117.paperless.core.network.internal.http.toPaperlessException
+import com.naoya0117.paperless.core.network.internal.service.AiService
 import com.naoya0117.paperless.core.network.internal.service.DocumentService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.withContext
 
 internal class DocumentsApiImpl(
     private val service: DocumentService,
+    private val ai: AiService,
 ) : DocumentsApi {
     override suspend fun list(query: DocumentQuery): Page<Document> =
         pageOrEmptyBeyondEnd(query.page) { service.list(query.toQueryMap()) }.toModel { parsing { it.toModel() } }
@@ -87,6 +101,40 @@ internal class DocumentsApiImpl(
     override suspend fun metadata(id: Long): DocumentMetadata = parsing { service.metadata(id).toModel() }
 
     override suspend fun suggestions(id: Long): DocumentSuggestions = parsing { service.suggestions(id).toModel() }
+
+    override suspend fun aiSuggestions(id: Long): AiSuggestions = parsing { ai.aiSuggestions(id).toModel() }
+
+    override fun chat(
+        question: String,
+        documentId: Long?,
+    ): Flow<ChatChunk> {
+        require(question.isNotBlank()) { "A chat question must not be blank" }
+        require(question.chatLength() <= MAX_CHAT_QUESTION_LENGTH) {
+            "A chat question must be at most $MAX_CHAT_QUESTION_LENGTH characters"
+        }
+        return channelFlow {
+            val call = ai.chat(ChatRequestDto(question, documentId))
+            // A blocked socket read ignores coroutine cancellation. Cancelling the call closes the socket,
+            // which ends the read; closing the body instead would first drain it, on this very thread.
+            invokeOnClose { call.cancel() }
+            withContext(Dispatchers.IO) {
+                try {
+                    val body = call.execute().body() ?: throw PaperlessException.InvalidResponse("empty body")
+                    body.use { response ->
+                        for (chunk in ChatStream(response.charStream()).chunks()) {
+                            coroutineContext.ensureActive()
+                            send(chunk)
+                        }
+                    }
+                } catch (e: Throwable) {
+                    // The cancel above fails the call too; report that as the cancellation it is, and let
+                    // toPaperlessException pass anything that is not a network failure through unchanged.
+                    coroutineContext.ensureActive()
+                    throw e.toPaperlessException()
+                }
+            }
+        }
+    }
 
     override suspend fun history(id: Long): List<HistoryEntry> =
         parsing { service.history(id).map { it.toModel() } }.sortedByDescending { it.timestamp }

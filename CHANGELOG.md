@@ -7,11 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The server's AI features, where the server has them enabled (`settings.ai_enabled` in
+  `GET /api/ui_settings/`):
+  - Editing a document: AI suggestions for its title, correspondent, document type, storage path, tags and
+    created date, each applied to the form by tapping it and stored with the usual Save. What the model
+    proposed sits in a card of its own tone, so that it does not read as another field to fill in
+  - Chat about a document, or about every document you may view: the answer streams in as the model writes
+    it, the headings, lists, emphasis and code it writes are rendered rather than shown as markup, and the
+    documents it drew on are listed under it and open from there
+  - The chat asks the server what it offers as the screen opens, so a chat that cannot be used says why
+    before a question is written rather than after it is sent, and offers to try again
+  - Both menus list the chat whichever the server answers — the side menu and the viewer's — dimmed only
+    where the server has said it has no AI, and a tap says so. Where that could not be asked yet (started
+    offline, say) the chat opens and says it there, where it can also be tried again
+
 ### Changed
 
 - Development moved from the author's Gitea server to [Origin](https://origin.cursor.com): pull requests,
   reviews and CI are there, CI runs on CircleCI (`.circleci/config.yml`) instead of Gitea Actions, and merging to
   `main` pushes `main` and a new release tag to the GitHub mirror, where the release is still built and published
+
+### Fixed
+
+- A text field no longer jumps away from the keyboard as it opens: the app asked to draw edge to edge without
+  telling the system to resize for the keyboard, so its insets reached the app late or not at all
 
 ## [0.3.0] - 2026-11-17
 

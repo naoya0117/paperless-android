@@ -3,9 +3,11 @@ package com.naoya0117.paperless.feature.documents
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.naoya0117.paperless.core.data.AiRepository
 import com.naoya0117.paperless.core.data.DocumentRepository
 import com.naoya0117.paperless.core.data.LabelRepository
 import com.naoya0117.paperless.core.data.NotSignedInException
+import com.naoya0117.paperless.core.model.AiSuggestions
 import com.naoya0117.paperless.core.model.Document
 import com.naoya0117.paperless.core.model.toDraft
 import com.naoya0117.paperless.core.network.PaperlessException
@@ -94,7 +96,31 @@ data class EditState(
     val error: EditError? = null,
     /** Saved; the screen closes. */
     val saved: Boolean = false,
+    /** Whether the server offers its AI features; everything AI is hidden while this is `false`. */
+    val aiAvailable: Boolean = false,
+    /** The language model is being asked (it may take a minute or more). */
+    val aiRunning: Boolean = false,
+    /** What it proposed, as it came; [aiProposals] is what is left to apply. */
+    val aiSuggestions: AiSuggestions? = null,
+    val aiError: AiError? = null,
 ) {
+    /**
+     * The proposals the form does not have yet, so that what was applied (or already stood there) disappears;
+     * `null` until the model was asked.
+     */
+    val aiProposals: AiSuggestions?
+        get() =
+            aiSuggestions?.let { proposed ->
+                proposed.copy(
+                    title = proposed.title?.takeIf { it != form.title },
+                    correspondentIds = proposed.correspondentIds.filter { it != form.correspondentId },
+                    tagIds = proposed.tagIds.filter { it !in form.tagIds },
+                    documentTypeIds = proposed.documentTypeIds.filter { it != form.documentTypeId },
+                    storagePathIds = proposed.storagePathIds.filter { it != form.storagePathId },
+                    dates = proposed.dates.filter { it != form.created },
+                )
+            }
+
     val archiveSerialNumberValid: Boolean
         get() = form.archiveSerialNumber.isEmpty() || form.archiveSerialNumber.toLongOrNull() != null
 
@@ -122,6 +148,7 @@ class DocumentEditViewModel
     constructor(
         private val documents: DocumentRepository,
         labels: LabelRepository,
+        private val ai: AiRepository,
         private val savedState: SavedStateHandle,
     ) : ViewModel() {
         private val documentId: Long = checkNotNull(savedState.get<Long>(DOCUMENT_ID_ARGUMENT)) { "No document ID" }
@@ -151,9 +178,54 @@ class DocumentEditViewModel
 
         init {
             load()
+            // Once: whether the server has AI at all. Any failure means it cannot be offered either way.
+            viewModelScope.launch {
+                val available =
+                    try {
+                        ai.isEnabled()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (
+                        @Suppress("TooGenericExceptionCaught") _: Exception,
+                    ) {
+                        false
+                    }
+                mutableState.update { it.copy(aiAvailable = available) }
+            }
         }
 
         fun retryLoad() = load()
+
+        /**
+         * Asks the server's language model what it proposes for the document. One request at a time; it is not
+         * kept across process death (what was applied is part of the form, which is).
+         */
+        fun requestAiSuggestions() {
+            val current = mutableState.value
+            if (!current.aiAvailable || current.aiRunning || current.saving) return
+            mutableState.update { it.copy(aiRunning = true, aiError = null, aiSuggestions = null) }
+            viewModelScope.launch {
+                val result =
+                    try {
+                        Result.success(ai.suggestions(documentId))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (
+                        @Suppress("TooGenericExceptionCaught") e: Exception,
+                    ) {
+                        Result.failure(e)
+                    }
+                mutableState.update { state ->
+                    result.fold(
+                        onSuccess = { state.copy(aiRunning = false, aiSuggestions = it) },
+                        onFailure = { state.copy(aiRunning = false, aiError = it.toAiError()) },
+                    )
+                }
+            }
+        }
+
+        /** Takes a proposed tag; the tags already chosen stay (unlike the other proposals, which replace). */
+        fun addSuggestedTag(id: Long) = setTags(mutableState.value.form.tagIds + id)
 
         fun setTitle(value: String) = edit("title") { it.copy(title = value) }
 
