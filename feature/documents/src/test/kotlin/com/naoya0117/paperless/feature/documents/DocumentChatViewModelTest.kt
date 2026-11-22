@@ -444,6 +444,51 @@ class DocumentChatViewModelTest {
         }
 
     @Test
+    fun `a server with its AI on leaves the question field open`() =
+        runTest {
+            signIn()
+
+            val viewModel = viewModel()
+
+            assertTrue(viewModel.awaitState { it.availability is ChatAvailability.Available }.canAsk)
+        }
+
+    @Test
+    fun `the screen says the server has its AI off before a question is written`() =
+        runTest {
+            signIn()
+            aiEnabled.set(false)
+
+            val viewModel = viewModel()
+
+            val state = viewModel.awaitState { it.availability is ChatAvailability.Unavailable }
+            assertEquals(AiError.DISABLED, (state.availability as ChatAvailability.Unavailable).reason)
+            // Taking a question it cannot send is what this is here to stop.
+            assertFalse(state.canAsk)
+            viewModel.setInput("Who sent this?")
+            assertFalse(viewModel.state.value.canSend)
+        }
+
+    @Test
+    fun `a server that cannot be asked is not reported as having switched AI off, and retrying recovers`() =
+        runTest {
+            signIn()
+            uiSettingsFailure.set(MockResponse.Builder().code(500).build())
+
+            val viewModel = viewModel()
+
+            val stopped = viewModel.awaitState { it.availability is ChatAvailability.Unavailable }
+            assertEquals(AiError.SERVER, (stopped.availability as ChatAvailability.Unavailable).reason)
+            assertFalse(stopped.canAsk)
+
+            // What the Retry under that message does, once the server can be reached again.
+            uiSettingsFailure.set(null)
+            viewModel.recheck()
+
+            assertTrue(viewModel.awaitState { it.availability is ChatAvailability.Available }.canAsk)
+        }
+
+    @Test
     fun `an answer that comes back empty leaves the turn, so it can be asked again`() =
         runTest {
             signIn()

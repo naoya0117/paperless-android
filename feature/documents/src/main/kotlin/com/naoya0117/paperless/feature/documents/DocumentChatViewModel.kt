@@ -28,6 +28,19 @@ data class ChatTurn(
     val error: AiError? = null,
 )
 
+/** Whether the server can be asked at all, which the screen settles before anything is typed. */
+sealed interface ChatAvailability {
+    /** No answer yet; the field stays open, since the answer may be slow in coming and usually says yes. */
+    data object Checking : ChatAvailability
+
+    data object Available : ChatAvailability
+
+    /** [reason] is why: the server has its AI off, or it could not be asked. */
+    data class Unavailable(
+        val reason: AiError,
+    ) : ChatAvailability
+}
+
 data class ChatState(
     /** Oldest first. */
     val turns: List<ChatTurn> = emptyList(),
@@ -36,13 +49,18 @@ data class ChatState(
     val input: String = "",
     /** The document asked about, or `null` for every document the user may view. */
     val documentId: Long? = null,
+    val availability: ChatAvailability = ChatAvailability.Checking,
 ) {
     /** Nothing else can be asked while an answer arrives. */
     val streaming: Boolean
         get() = answering != null
 
+    /** Whether a question can be written at all; the field closes once the server is known to refuse. */
+    val canAsk: Boolean
+        get() = availability !is ChatAvailability.Unavailable
+
     val canSend: Boolean
-        get() = !streaming && input.isNotBlank()
+        get() = canAsk && !streaming && input.isNotBlank()
 }
 
 /**
@@ -63,6 +81,39 @@ class DocumentChatViewModel
         val state: StateFlow<ChatState> = mutableState.asStateFlow()
 
         private var answering: Job? = null
+
+        private var checking: Job? = null
+
+        init {
+            recheck()
+        }
+
+        /**
+         * Asks the server whether it offers its AI at all, so that the screen can say so before a question is
+         * written rather than after it is sent. Also what the Retry of that message runs again.
+         */
+        fun recheck() {
+            if (checking?.isActive == true) return
+            checking =
+                viewModelScope.launch {
+                    mutableState.update { it.copy(availability = ChatAvailability.Checking) }
+                    val availability =
+                        try {
+                            if (ai.isEnabled()) {
+                                ChatAvailability.Available
+                            } else {
+                                ChatAvailability.Unavailable(AiError.DISABLED)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (
+                            @Suppress("TooGenericExceptionCaught") e: Exception,
+                        ) {
+                            ChatAvailability.Unavailable(e.toAiError())
+                        }
+                    mutableState.update { it.copy(availability = availability) }
+                }
+        }
 
         /**
          * Which answer the state belongs to. Bumped by every new question and by [stop], so that an answer that
@@ -125,6 +176,12 @@ class DocumentChatViewModel
                     ) {
                         val failure = e.toAiError().confirmed()
                         mutableState.update { state -> state.withTurn(index) { it.copy(error = failure) } }
+                        // It will answer every other question the same way, so close the field as well.
+                        if (failure == AiError.DISABLED) {
+                            mutableState.update {
+                                it.copy(availability = ChatAvailability.Unavailable(AiError.DISABLED))
+                            }
+                        }
                     } finally {
                         if (current == answer) mutableState.update { it.copy(answering = null) }
                     }

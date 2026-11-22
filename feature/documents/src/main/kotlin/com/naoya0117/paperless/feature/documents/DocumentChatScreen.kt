@@ -44,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,6 +89,7 @@ fun DocumentChatScreen(
             ChatInput(
                 input = state.input,
                 canSend = state.canSend,
+                canAsk = state.canAsk,
                 streaming = state.streaming,
                 onChange = viewModel::setInput,
                 onSend = viewModel::send,
@@ -96,14 +98,30 @@ fun DocumentChatScreen(
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            if (state.turns.isEmpty()) {
-                Text(
-                    stringResource(if (scoped) R.string.chat_empty_document else R.string.chat_empty_all),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.Center).padding(32.dp),
-                )
-            } else {
-                Turns(state, viewModel, onOpenDocument)
+            val unavailable = (state.availability as? ChatAvailability.Unavailable)?.reason
+            when {
+                // Said before a question is written rather than after it is sent.
+                unavailable != null && state.turns.isEmpty() ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                    ) {
+                        Text(
+                            stringResource(unavailable.message()),
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                        )
+                        TextButton(onClick = viewModel::recheck) {
+                            Text(stringResource(R.string.documents_retry))
+                        }
+                    }
+                state.turns.isEmpty() ->
+                    Text(
+                        stringResource(if (scoped) R.string.chat_empty_document else R.string.chat_empty_all),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                    )
+                else -> Turns(state, viewModel, onOpenDocument)
             }
         }
     }
@@ -213,6 +231,8 @@ private fun References(
 private fun ChatInput(
     input: String,
     canSend: Boolean,
+    /** `false` once the server is known to refuse: the field closes rather than taking a question for nothing. */
+    canAsk: Boolean,
     streaming: Boolean,
     onChange: (String) -> Unit,
     onSend: () -> Unit,
@@ -231,6 +251,7 @@ private fun ChatInput(
             OutlinedTextField(
                 value = input,
                 onValueChange = onChange,
+                enabled = canAsk,
                 placeholder = { Text(stringResource(R.string.chat_hint)) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 // A long question scrolls inside the field instead of pushing the answers off the screen.
