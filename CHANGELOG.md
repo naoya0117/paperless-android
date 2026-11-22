@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The server's AI features, where the server has them enabled (`settings.ai_enabled` in
   `GET /api/ui_settings/`):
   - Editing a document: AI suggestions for its title, correspondent, document type, storage path, tags and
-    created date, each applied to the form by tapping it and stored with the usual Save
+    created date, each applied to the form by tapping it and stored with the usual Save. What the model
+    proposed sits in a card of its own tone, so that it does not read as another field to fill in
   - Chat about a document, or about every document you may view: the answer streams in as the model writes
     it, the headings, lists, emphasis and code it writes are rendered rather than shown as markup, and the
     documents it drew on are listed under it and open from there

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -38,7 +39,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -267,9 +267,22 @@ private fun AiSuggestionsSection(
     val error = state.aiError
     val proposals = state.aiProposals
     if (error == null && proposals == null) return
-    OutlinedCard(Modifier.fillMaxWidth()) {
+    // Filled rather than outlined: an outlined card is the colour of the page with a thin outline, which is
+    // what every field below it looks like. A tone of its own says this is an answer, not something to fill in.
+    Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.edit_ai_title), style = MaterialTheme.typography.titleSmall)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Outlined.AutoAwesome,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(stringResource(R.string.edit_ai_title), style = MaterialTheme.typography.titleSmall)
+            }
             when {
                 error != null -> {
                     Text(stringResource(error.message()), color = MaterialTheme.colorScheme.error)
