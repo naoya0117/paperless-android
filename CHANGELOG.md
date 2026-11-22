@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-22
+
 ### Added
 
 - The server's AI features, where the server has them enabled (`settings.ai_enabled` in
@@ -169,7 +171,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README: the GitHub repository is a mirror (development on the author's Gitea); the goals became a list of
   features. F-Droid store texts (English, Japanese) in `fastlane/metadata/android/`
 
-[Unreleased]: https://github.com/naoya0117/paperless-android/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/naoya0117/paperless-android/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/naoya0117/paperless-android/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/naoya0117/paperless-android/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/naoya0117/paperless-android/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/naoya0117/paperless-android/compare/v0.1.0...v0.1.1

@@ -1,0 +1,6 @@
+- Paperless-ngx 3.x AI features, where the server has them turned on
+- AI suggestions while editing a document: its title, correspondent, document type, storage path, tags and
+  date, each applied to the form by tapping it
+- A chat about one document, or about every document you may view: the answer appears as the model writes it,
+  and the documents it drew on are listed under it and open from there
+- A text field no longer jumps away from the keyboard as it opens
