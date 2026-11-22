@@ -49,6 +49,47 @@ class AnswerMarkdownTest {
     }
 
     @Test
+    fun `an asterisk with space around it is multiplication, not emphasis`() {
+        // Answers about invoices do arithmetic, and reading these as italics ate the asterisks with them.
+        val source = "Total is 5 * 3 * 2 = 30"
+        val answer = inlineMarkdown(source)
+
+        assertEquals(source, answer.text)
+        assertTrue(answer.spanStyles.isEmpty())
+
+        // An opening marker has to hug its text too, which only the opening half of the rule can tell.
+        val opening = inlineMarkdown("5 * 3* 2")
+        assertEquals("5 * 3* 2", opening.text)
+        assertTrue(opening.spanStyles.isEmpty())
+    }
+
+    @Test
+    fun `emphasis does not pair with an asterisk inside code`() {
+        val answer = inlineMarkdown("*.pdf files and `*.txt` files")
+
+        assertEquals("*.pdf files and *.txt files", answer.text)
+        assertEquals(listOf("*.txt"), answer.spanned(CODE))
+        assertTrue(answer.spanned(ITALIC).isEmpty())
+    }
+
+    @Test
+    fun `three asterisks are bold and italic at once`() {
+        val answer = inlineMarkdown("The total is ***12,345 yen***.")
+
+        assertEquals("The total is 12,345 yen.", answer.text)
+        assertEquals(listOf("12,345 yen"), answer.spanned(BOTH))
+    }
+
+    @Test
+    fun `emphasis closes on a run of its own length, so a bold inside an italic survives`() {
+        val answer = inlineMarkdown("*italic and **bold** here*")
+
+        assertEquals("italic and bold here", answer.text)
+        assertEquals(listOf("italic and bold here"), answer.spanned(ITALIC))
+        assertEquals(listOf("bold"), answer.spanned(BOLD))
+    }
+
+    @Test
     fun `emphasis inside emphasis is kept`() {
         val answer = inlineMarkdown("**bold and *both* here**")
 
@@ -97,6 +138,13 @@ class AnswerMarkdownTest {
     }
 
     @Test
+    fun `a blank first line inside a fence is part of the code`() {
+        val blocks = answerBlocks("```\n\ngrep -r\n```")
+
+        assertEquals(listOf("\ngrep -r"), blocks.map { it.plainText() })
+    }
+
+    @Test
     fun `a fence the answer has not closed yet shows what has arrived`() {
         val blocks = answerBlocks("Try:\n```\ngrep -r")
 
@@ -127,5 +175,6 @@ class AnswerMarkdownTest {
         val BOLD = SpanStyle(fontWeight = FontWeight.Bold)
         val ITALIC = SpanStyle(fontStyle = FontStyle.Italic)
         val CODE = SpanStyle(fontFamily = FontFamily.Monospace)
+        val BOTH = SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic)
     }
 }

@@ -129,14 +129,14 @@ class DocumentChatViewModel
         /** Asks what was typed. Ignored while an answer is still arriving, or when nothing was typed. */
         fun send() {
             val question = mutableState.value.input.trim()
-            if (question.isEmpty() || mutableState.value.streaming) return
+            if (question.isEmpty() || mutableState.value.streaming || !mutableState.value.canAsk) return
             mutableState.update { it.copy(input = "", turns = it.turns + ChatTurn(question)) }
             ask(mutableState.value.turns.lastIndex)
         }
 
         /** Asks the question of [index] again, over the answer that failed. */
         fun retry(index: Int) {
-            if (mutableState.value.streaming) return
+            if (mutableState.value.streaming || !mutableState.value.canAsk) return
             val question =
                 mutableState.value.turns
                     .getOrNull(index)
@@ -169,6 +169,8 @@ class DocumentChatViewModel
                                 }
                             }
                         }
+                        // An answer settles it, whatever was thought before: the server can be asked.
+                        mutableState.update { it.copy(availability = ChatAvailability.Available) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (

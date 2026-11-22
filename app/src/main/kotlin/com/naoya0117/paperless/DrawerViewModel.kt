@@ -8,6 +8,7 @@ import com.naoya0117.paperless.core.data.LabelRepository
 import com.naoya0117.paperless.core.model.SavedView
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -74,6 +75,14 @@ class DrawerViewModel
                         fetchAiEnabled()
                     }
             }
+        }
+
+        private var checking: Job? = null
+
+        /** Asks again, e.g. when the menu opens; one at a time. */
+        fun refreshAi() {
+            if (checking?.isActive == true) return
+            checking = viewModelScope.launch { fetchAiEnabled() }
         }
 
         /** Keeps what was known when the request fails: the AI did not go away because we are offline. */

@@ -68,6 +68,7 @@ fun DocumentChatScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scoped = state.documentId != null
+    val unavailable = (state.availability as? ChatAvailability.Unavailable)?.reason
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -86,19 +87,25 @@ fun DocumentChatScreen(
             )
         },
         bottomBar = {
-            ChatInput(
-                input = state.input,
-                canSend = state.canSend,
-                canAsk = state.canAsk,
-                streaming = state.streaming,
-                onChange = viewModel::setInput,
-                onSend = viewModel::send,
-                onStop = viewModel::stop,
-            )
+            Column {
+                // Beside the field it closed: a conversation already on screen must not hide the reason, or
+                // there is no way back from a check that failed after the first question went through.
+                if (unavailable != null && state.turns.isNotEmpty()) {
+                    Unavailable(unavailable, viewModel::recheck)
+                }
+                ChatInput(
+                    input = state.input,
+                    canSend = state.canSend,
+                    canAsk = state.canAsk,
+                    streaming = state.streaming,
+                    onChange = viewModel::setInput,
+                    onSend = viewModel::send,
+                    onStop = viewModel::stop,
+                )
+            }
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            val unavailable = (state.availability as? ChatAvailability.Unavailable)?.reason
             when {
                 // Said before a question is written rather than after it is sent.
                 unavailable != null && state.turns.isEmpty() ->
@@ -155,7 +162,8 @@ private fun Turns(
             Turn(
                 turn = state.turns[index],
                 streaming = state.answering == index,
-                onRetry = { viewModel.retry(index) },
+                // Nothing to retry with while the server is known to refuse; the field is closed for the same reason.
+                onRetry = if (state.canAsk) ({ viewModel.retry(index) }) else null,
                 onOpenDocument = onOpenDocument,
             )
         }
@@ -166,7 +174,8 @@ private fun Turns(
 private fun Turn(
     turn: ChatTurn,
     streaming: Boolean,
-    onRetry: () -> Unit,
+    /** `null` where the server cannot be asked again, and the button would only fail. */
+    onRetry: (() -> Unit)?,
     onOpenDocument: (Long) -> Unit,
 ) {
     val answering = stringResource(R.string.chat_answering)
@@ -184,7 +193,7 @@ private fun Turn(
             // Below what did arrive: an answer that broke off halfway is still worth reading.
             turn.error != null -> {
                 Text(stringResource(turn.error.message()), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = onRetry) { Text(stringResource(R.string.documents_retry)) }
+                onRetry?.let { TextButton(onClick = it) { Text(stringResource(R.string.documents_retry)) } }
             }
             streaming ->
                 CircularProgressIndicator(
@@ -194,10 +203,30 @@ private fun Turn(
             // Stopped before the first piece, or the server sent nothing: offer to ask again.
             turn.answer.isEmpty() -> {
                 Text(stringResource(R.string.chat_no_answer), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = onRetry) { Text(stringResource(R.string.documents_retry)) }
+                onRetry?.let { TextButton(onClick = it) { Text(stringResource(R.string.documents_retry)) } }
             }
         }
         if (turn.references.isNotEmpty()) References(turn.references, onOpenDocument)
+    }
+}
+
+/** Why the chat cannot be used, with the offer to ask the server again. */
+@Composable
+private fun Unavailable(
+    reason: AiError,
+    onRecheck: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp),
+    ) {
+        Text(
+            stringResource(reason.message()),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onRecheck) { Text(stringResource(R.string.documents_retry)) }
     }
 }
 

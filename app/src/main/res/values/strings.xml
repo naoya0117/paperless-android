@@ -65,8 +65,6 @@
     <string name="about_libraries">Open source libraries</string>
     <string name="about_libraries_failed">The list of libraries could not be read</string>
     <string name="about_open_failed">No app to open the link</string>
-    <string name="ok">OK</string>
     <string name="drawer_chat_unavailable">Unavailable</string>
     <string name="ai_unavailable_disabled">This server has its AI features switched off. An administrator can turn them on.</string>
-    <string name="ai_unavailable_unknown">Whether this server offers its AI features is not known yet. Check the connection, then refresh a list.</string>
 </resources>

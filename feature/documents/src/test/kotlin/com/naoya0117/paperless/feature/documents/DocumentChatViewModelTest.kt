@@ -403,8 +403,10 @@ class DocumentChatViewModelTest {
     fun `a plain 400 from a server that still has AI on is not reported as AI being off`() =
         runTest {
             signIn()
-            chatResponse.set(plainBadRequest())
             val viewModel = viewModel()
+            viewModel.awaitState { it.availability is ChatAvailability.Available }
+            chatResponse.set(plainBadRequest())
+            // Counted after the screen's own check, so that only what settles the 400 is counted.
             val asked = uiSettingsRequests.get()
 
             viewModel.ask("Who sent this?")
@@ -418,9 +420,11 @@ class DocumentChatViewModelTest {
     fun `a plain 400 from a server with AI switched off is reported as such`() =
         runTest {
             signIn()
+            val viewModel = viewModel()
+            // The screen opened while the server still had its AI on; it was switched off after that.
+            viewModel.awaitState { it.availability is ChatAvailability.Available }
             aiEnabled.set(false)
             chatResponse.set(plainBadRequest())
-            val viewModel = viewModel()
 
             viewModel.ask("Who sent this?")
 
@@ -432,7 +436,8 @@ class DocumentChatViewModelTest {
         runTest {
             signIn()
             val viewModel = viewModel()
-            // Only after signing in: the flag is read once while the screen opens.
+            // Only after the screen's own check: what is being tested is the 400, not the opening check.
+            viewModel.awaitState { it.availability is ChatAvailability.Available }
             chatResponse.set(plainBadRequest())
             uiSettingsFailure.set(MockResponse.Builder().code(500).build())
 
@@ -441,6 +446,38 @@ class DocumentChatViewModelTest {
             // Saying the feature is switched off would be a guess, and the wrong one if the server is simply
             // unreachable for a moment.
             assertEquals(AiError.OTHER, viewModel.awaitState { !it.streaming }.only.error)
+        }
+
+    @Test
+    fun `a failure that closed the field sends nothing more, and can be undone on the screen`() =
+        runTest {
+            signIn()
+            val viewModel = viewModel()
+            viewModel.awaitState { it.availability is ChatAvailability.Available }
+            aiEnabled.set(false)
+            chatResponse.set(plainBadRequest())
+
+            viewModel.ask("Who sent this?")
+
+            val closed = viewModel.awaitState { !it.streaming }
+            assertEquals(AiError.DISABLED, closed.only.error)
+            assertFalse("the field closes once the server says its AI is off", closed.canAsk)
+
+            // Neither the field nor the turn's own Retry may send what the server has said it will refuse.
+            // Asserted on what both do before any request goes out, so that nothing here depends on timing.
+            viewModel.setInput("And the total?")
+            viewModel.send()
+            assertEquals("no turn was added", 1, viewModel.state.value.turns.size)
+            assertEquals("the question was left in the field", "And the total?", viewModel.state.value.input)
+
+            viewModel.retry(0)
+            assertEquals("the failed turn was not asked again", AiError.DISABLED, viewModel.state.value.only.error)
+
+            // Turned back on: the Retry beside the closed field asks again, without leaving the screen.
+            aiEnabled.set(true)
+            viewModel.recheck()
+
+            assertTrue(viewModel.awaitState { it.availability is ChatAvailability.Available }.canAsk)
         }
 
     @Test

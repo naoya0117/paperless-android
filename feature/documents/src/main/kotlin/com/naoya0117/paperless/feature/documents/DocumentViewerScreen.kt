@@ -173,9 +173,13 @@ fun DocumentViewerScreen(
     val context = LocalContext.current
     val resources = LocalResources.current
     val snackbarScope = rememberCoroutineScope()
-    // Says something over the document, e.g. why the AI cannot be asked about it.
+    // Says something over the document, e.g. why the AI cannot be asked about it. Repeated taps replace the
+    // message rather than queue another of the same behind it.
     val showMessage: (Int) -> Unit = { message ->
-        snackbarScope.launch { snackbar.showSnackbar(resources.getString(message)) }
+        snackbarScope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(resources.getString(message))
+        }
     }
     val currentOnBack by rememberUpdatedState(onBack)
 
@@ -337,19 +341,20 @@ fun DocumentViewerScreen(
                                         expanded = menuOpen,
                                         onDismiss = { menuOpen = false },
                                         onSearch = viewModel::openSearch.takeIf { state.content.searchable },
-                                        // The chat is about the open document; offered whichever the
-                                        // server answers, and a tap says why when it cannot be opened.
+                                        // The chat is about the open document. Dimmed only where the
+                                        // server said it has no AI; while that is still unknown the chat
+                                        // opens and asks for itself, which is the screen that can retry.
                                         onChat =
                                             state.document?.let { document ->
                                                 {
-                                                    when (state.aiEnabled) {
-                                                        true -> onChat(document.id)
-                                                        false -> showMessage(R.string.ai_error_disabled)
-                                                        null -> showMessage(R.string.ai_unknown)
+                                                    if (state.aiEnabled == false) {
+                                                        showMessage(R.string.ai_error_disabled)
+                                                    } else {
+                                                        onChat(document.id)
                                                     }
                                                 }
                                             },
-                                        chatEnabled = state.aiEnabled == true,
+                                        chatEnabled = state.aiEnabled != false,
                                         onShare = viewModel::share,
                                         onOpen = viewModel::openExternally,
                                         onDownload = viewModel::download,

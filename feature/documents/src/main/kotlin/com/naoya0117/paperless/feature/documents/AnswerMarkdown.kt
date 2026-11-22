@@ -54,7 +54,8 @@ internal sealed interface AnswerBlock {
 internal fun answerBlocks(answer: String): List<AnswerBlock> {
     val blocks = mutableListOf<AnswerBlock>()
     val paragraph = StringBuilder()
-    val code = StringBuilder()
+    // Lines rather than one string: a blank first line is a line, which an empty builder cannot tell apart.
+    val code = mutableListOf<String>()
     var fenced = false
 
     fun endParagraph() {
@@ -67,7 +68,7 @@ internal fun answerBlocks(answer: String): List<AnswerBlock> {
     for (line in answer.lines()) {
         if (line.trimStart().startsWith(FENCE)) {
             if (fenced) {
-                blocks += AnswerBlock.Code(code.toString())
+                blocks += AnswerBlock.Code(code.joinToString("\n"))
                 code.clear()
             } else {
                 endParagraph()
@@ -76,8 +77,7 @@ internal fun answerBlocks(answer: String): List<AnswerBlock> {
             continue
         }
         if (fenced) {
-            if (code.isNotEmpty()) code.append('\n')
-            code.append(line)
+            code += line
             continue
         }
         val heading = HEADING.matchEntire(line)
@@ -103,22 +103,22 @@ internal fun answerBlocks(answer: String): List<AnswerBlock> {
             }
         }
     }
-    if (fenced) blocks += AnswerBlock.Code(code.toString())
+    if (fenced) blocks += AnswerBlock.Code(code.joinToString("\n"))
     endParagraph()
     return blocks
 }
 
 /**
- * `code`, **bold** and *italic*. Underscores are left alone: `ai_enabled` is far likelier in an answer about
- * documents than emphasis written that way. A marker that is never closed — the answer may still be arriving —
- * stays the character the model wrote.
+ * `code`, ***both***, **bold** and *italic*. Underscores are left alone: `ai_enabled` is far likelier in an
+ * answer about documents than emphasis written that way. A marker that is never closed — the answer may still
+ * be arriving — stays the character the model wrote.
  */
 internal fun inlineMarkdown(text: String): AnnotatedString =
     buildAnnotatedString {
         var at = 0
         while (at < text.length) {
             val marker = MARKERS.firstOrNull { text.startsWith(it.first, at) }
-            val close = marker?.let { text.indexOf(it.first, at + it.first.length).takeIf { found -> found >= 0 } }
+            val close = marker?.let { closingOf(text, at, it.first) }
             if (marker == null || close == null) {
                 append(text[at])
                 at++
@@ -131,6 +131,54 @@ internal fun inlineMarkdown(text: String): AnnotatedString =
             }
         }
     }
+
+/**
+ * Where the emphasis or code opened at [at] closes, or `null` if it never does and the characters stay as
+ * the model wrote them.
+ *
+ * Emphasis has to hug its text, as Markdown asks: the asterisks in `5 * 3 * 2` are multiplication, not an
+ * italic 3. It closes only on a run of its own length, so that `*a **b** c*` is one italic around a bold
+ * rather than an italic ending at the bold's first asterisk. And a marker inside a code span belongs to the
+ * code. None of this applies to code itself, which runs to the next backtick.
+ */
+private fun closingOf(
+    text: String,
+    at: Int,
+    marker: String,
+): Int? {
+    val from = at + marker.length
+    if (marker == CODE_MARKER) return text.indexOf(CODE_MARKER, from).takeIf { it >= 0 }
+    val star = marker[0]
+    if (runOf(text, at, star) != marker.length) return null
+    if (from >= text.length || text[from].isWhitespace()) return null
+    var search = from
+    while (search < text.length) {
+        when {
+            text[search] == CODE_CHAR -> {
+                val end = text.indexOf(CODE_MARKER, search + 1)
+                search = if (end < 0) search + 1 else end + 1
+            }
+            text[search] == star -> {
+                val run = runOf(text, search, star)
+                if (run == marker.length && !text[search - 1].isWhitespace()) return search
+                search += run
+            }
+            else -> search++
+        }
+    }
+    return null
+}
+
+/** How many [char] in a row start at [at]. */
+private fun runOf(
+    text: String,
+    at: Int,
+    char: Char,
+): Int {
+    var end = at
+    while (end < text.length && text[end] == char) end++
+    return end - at
+}
 
 /** An answer, with the Markdown the model writes rendered rather than shown as markup. */
 @Composable
@@ -178,9 +226,10 @@ internal fun AnswerText(
 
 private const val FENCE = "```"
 private const val CODE_MARKER = "`"
+private const val CODE_CHAR = '`'
 private const val BULLET_MARKER = "•"
 
-/** Headings this deep and deeper are set smaller; an answer rarely goes past two. */
+/** Headings deeper than this are set smaller; an answer rarely goes past two. */
 private const val SUBHEADING = 2
 
 private val HEADING = Regex("""(#{1,6})\s+(.*)""")
@@ -194,6 +243,7 @@ private val NUMBERED = Regex("""\s*(\d{1,9})[.)]\s+(.*)""")
 private val MARKERS =
     listOf(
         CODE_MARKER to SpanStyle(fontFamily = FontFamily.Monospace),
+        "***" to SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic),
         "**" to SpanStyle(fontWeight = FontWeight.Bold),
         "*" to SpanStyle(fontStyle = FontStyle.Italic),
     )

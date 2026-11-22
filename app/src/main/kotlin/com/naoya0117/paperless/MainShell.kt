@@ -225,6 +225,8 @@ fun MainShell(
     }
     // Back closes the drawer rather than the app.
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
+    // The saved views refreshing is not the only reason the AI may have been turned on since: ask on opening.
+    LaunchedEffect(drawerState.isOpen) { if (drawerState.isOpen) drawer.refreshAi() }
 
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
     if (confirmSignOut) {
@@ -245,7 +247,9 @@ fun MainShell(
             onDismissRequest = { aiUnavailable = null },
             title = { Text(stringResource(R.string.drawer_chat)) },
             text = { Text(stringResource(reason)) },
-            confirmButton = { TextButton(onClick = { aiUnavailable = null }) { Text(stringResource(R.string.ok)) } },
+            confirmButton = {
+                TextButton(onClick = { aiUnavailable = null }) { Text(stringResource(android.R.string.ok)) }
+            },
         )
     }
 
@@ -381,13 +385,15 @@ fun MainShell(
                 onChat = {
                     scope.launch { drawerState.close() }
                     val onTab = navController.currentDestination?.route in TAB_ROUTES
-                    when (aiEnabled) {
-                        true -> if (onTab) navController.navigate("chat")
-                        false -> aiUnavailable = R.string.ai_unavailable_disabled
-                        null -> aiUnavailable = R.string.ai_unavailable_unknown
+                    // Dimmed only where the server said it has no AI. While that is still unknown the chat
+                    // opens and asks for itself: it is the screen that can say why and offer to try again.
+                    if (aiEnabled == false) {
+                        aiUnavailable = R.string.ai_unavailable_disabled
+                    } else if (onTab) {
+                        navController.navigate("chat")
                     }
                 },
-                chatEnabled = aiEnabled == true,
+                chatEnabled = aiEnabled != false,
                 savedViews = savedViews,
                 onSavedView = { view ->
                     scope.launch { drawerState.close() }
