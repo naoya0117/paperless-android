@@ -72,6 +72,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -120,6 +121,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -170,6 +172,11 @@ fun DocumentViewerScreen(
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     val resources = LocalResources.current
+    val snackbarScope = rememberCoroutineScope()
+    // Says something over the document, e.g. why the AI cannot be asked about it.
+    val showMessage: (Int) -> Unit = { message ->
+        snackbarScope.launch { snackbar.showSnackbar(resources.getString(message)) }
+    }
     val currentOnBack by rememberUpdatedState(onBack)
 
     /** The note being written (kept while the details are hidden, cleared once added). */
@@ -330,11 +337,19 @@ fun DocumentViewerScreen(
                                         expanded = menuOpen,
                                         onDismiss = { menuOpen = false },
                                         onSearch = viewModel::openSearch.takeIf { state.content.searchable },
-                                        // Only where the server has AI; the chat is about the open document.
+                                        // The chat is about the open document; offered whichever the
+                                        // server answers, and a tap says why when it cannot be opened.
                                         onChat =
-                                            state.document
-                                                ?.let { document -> { onChat(document.id) } }
-                                                .takeIf { state.aiEnabled },
+                                            state.document?.let { document ->
+                                                {
+                                                    when (state.aiEnabled) {
+                                                        true -> onChat(document.id)
+                                                        false -> showMessage(R.string.ai_error_disabled)
+                                                        null -> showMessage(R.string.ai_unknown)
+                                                    }
+                                                }
+                                            },
+                                        chatEnabled = state.aiEnabled == true,
                                         onShare = viewModel::share,
                                         onOpen = viewModel::openExternally,
                                         onDownload = viewModel::download,
@@ -400,8 +415,10 @@ private fun ViewerMenu(
     onDismiss: () -> Unit,
     /** `null` if the content cannot be searched. */
     onSearch: (() -> Unit)?,
-    /** `null` where the server has no AI, or before the document is known. */
+    /** `null` before the document is known; it says why when the chat cannot be opened. */
     onChat: (() -> Unit)?,
+    /** Whether the chat can be opened; it is listed either way. */
+    chatEnabled: Boolean,
     onShare: () -> Unit,
     onOpen: () -> Unit,
     onDownload: () -> Unit,
@@ -426,8 +443,27 @@ private fun ViewerMenu(
             },
         )
         onSearch?.let { item(R.string.viewer_search, Icons.Outlined.Search, it, enabled = true) }
-        // Like the search, it does not touch the file, so it does not wait for a file action.
-        onChat?.let { item(R.string.viewer_chat, Icons.Outlined.AutoAwesome, it, enabled = true) }
+        // Like the search, it does not touch the file, so it does not wait for a file action. Listed
+        // whether or not the server has AI: an entry that goes missing reads as the feature being gone.
+        onChat?.let { chat ->
+            val unavailable = stringResource(R.string.viewer_chat_unavailable)
+            val dimmed = MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_ALPHA)
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.viewer_chat)) },
+                leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                colors =
+                    if (chatEnabled) {
+                        MenuDefaults.itemColors()
+                    } else {
+                        MenuDefaults.itemColors(textColor = dimmed, leadingIconColor = dimmed)
+                    },
+                modifier = Modifier.semantics { if (!chatEnabled) stateDescription = unavailable },
+                onClick = {
+                    onDismiss()
+                    chat()
+                },
+            )
+        }
         item(R.string.viewer_share, Icons.Outlined.Share, onShare)
         item(R.string.viewer_open_with, Icons.AutoMirrored.Outlined.OpenInNew, onOpen)
         item(R.string.viewer_download, Icons.Outlined.Download, onDownload)
@@ -969,6 +1005,9 @@ private fun NotesSection(
         }
     }
 }
+
+/** What Material 3 dims a disabled control's content to. */
+private const val DISABLED_ALPHA = 0.38f
 
 /** How much of a note names its delete button (for screen readers). */
 private const val NOTE_LABEL_LENGTH = 40

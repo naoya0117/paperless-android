@@ -114,8 +114,11 @@ data class ViewerState(
     val content: ViewerContent = ViewerContent.Loading,
     /** A share, download or deletion is running; the actions wait. */
     val busy: Boolean = false,
-    /** Whether the server offers its AI features; the chat is offered only then. */
-    val aiEnabled: Boolean = false,
+    /**
+     * Whether the server offers its AI features, or `null` while that could not be asked (e.g. offline).
+     * The menu tells the two apart: a server that said no is not the same as not having asked.
+     */
+    val aiEnabled: Boolean? = null,
 )
 
 @HiltViewModel
@@ -135,7 +138,7 @@ class DocumentViewerViewModel
         private val fetched = MutableStateFlow<Document?>(null)
         private val content = MutableStateFlow<ViewerContent>(ViewerContent.Loading)
         private val busy = MutableStateFlow(false)
-        private val aiEnabled = MutableStateFlow(false)
+        private val aiEnabled = MutableStateFlow<Boolean?>(null)
 
         val state: StateFlow<ViewerState> =
             combine(
@@ -184,7 +187,8 @@ class DocumentViewerViewModel
         init {
             load()
             viewModelScope.launch { runSearches() }
-            // Once: whether the server has AI at all. Any failure means it cannot be offered either way.
+            // Once: whether the server has AI at all. A failure leaves it unknown rather than saying no,
+            // which the menu then reports as not having been able to ask.
             viewModelScope.launch {
                 aiEnabled.value =
                     try {
@@ -194,7 +198,7 @@ class DocumentViewerViewModel
                     } catch (
                         @Suppress("TooGenericExceptionCaught") _: Exception,
                     ) {
-                        false
+                        null
                     }
             }
         }

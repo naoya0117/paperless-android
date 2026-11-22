@@ -182,4 +182,6 @@
     <string name="ai_error_connection">Could not reach the server. Check the connection and try again.</string>
     <string name="ai_error_server">The server reported an error. Try again later.</string>
     <string name="ai_error_other">That did not work. Try again.</string>
+    <string name="viewer_chat_unavailable">Unavailable</string>
+    <string name="ai_unknown">Whether this server offers its AI features could not be checked. Check the connection and open the document again.</string>
 </resources>

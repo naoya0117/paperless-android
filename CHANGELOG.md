@@ -16,8 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Chat about a document, or about every document you may view: the answer streams in as the model writes
     it, the headings, lists, emphasis and code it writes are rendered rather than shown as markup, and the
     documents it drew on are listed under it and open from there
-  - The menu lists the chat whichever the server answers, dimmed where there is no AI or where the app has
-    not been able to ask yet (started offline, say), and a tap then says which of the two it is
+  - Both menus list the chat whichever the server answers — the side menu and the viewer's — dimmed where
+    there is no AI or where the app has not been able to ask yet (started offline, say), and a tap then says
+    which of the two it is
 
 ### Changed
 

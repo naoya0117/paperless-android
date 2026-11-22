@@ -180,4 +180,6 @@
     <string name="ai_error_connection">サーバーに接続できませんでした。接続を確認して、もう一度お試しください。</string>
     <string name="ai_error_server">サーバーでエラーが発生しました。しばらくしてから、もう一度お試しください。</string>
     <string name="ai_error_other">できませんでした。もう一度お試しください。</string>
+    <string name="viewer_chat_unavailable">利用できません</string>
+    <string name="ai_unknown">このサーバーが AI 機能を提供しているか確認できませんでした。接続を確認して、文書を開き直してください。</string>
 </resources>
