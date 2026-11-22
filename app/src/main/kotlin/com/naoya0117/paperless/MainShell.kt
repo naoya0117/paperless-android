@@ -25,10 +25,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -71,7 +69,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
@@ -827,9 +824,7 @@ private fun TabBar(
     navController: NavHostController,
     modifier: Modifier = Modifier,
 ) {
-    // The bar's own insets, which it pads the row with inside: the height below is the row's.
-    val inset = NavigationBarDefaults.windowInsets.asPaddingValues().calculateBottomPadding()
-    NavigationBar(modifier.height(TAB_BAR_HEIGHT + inset)) {
+    NavigationBar(modifier) {
         Tab.entries.forEach { item ->
             NavigationBarItem(
                 selected = item == current,
@@ -1165,12 +1160,8 @@ private fun AddSheet(
     }
 }
 
-/**
- * The height of the tab bar, which the snackbar stays above. Material's shorter navigation bar
- * (`NavigationBarTokens.ContainerHeight`): Compose builds the taller 80dp one by default, which every list
- * pays for, while the icons and their labels sit in this one unchanged.
- */
-private val TAB_BAR_HEIGHT = 64.dp
+/** The height of the tab bar (Material 3 navigation bar), which the snackbar stays above. */
+private val TAB_BAR_HEIGHT = 80.dp
 
 /** Lists without tabs; with the tabs, the screens the shell's snackbar shows on. */
 private val SECONDARY_LIST_ROUTES = setOf(INBOX_ROUTE, UPLOADS_ROUTE, VIEW_ROUTE)
