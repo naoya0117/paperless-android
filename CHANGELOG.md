@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-01
+
+### Fixed
+
+- Another app can no longer decide what the login screen says. The app's window is exported so that it can be
+  launched and shared to, and the arguments of the intent that opened it reached the view models as their saved
+  state: an app on the device could fill in the server to sign in to and the user name, in the real app on the
+  real screen, and a password or token typed there went to whoever had chosen that server
+- A share is taken as the content its sender grants access to, not as a file path. A path was read as the app
+  itself, so a shared one could have named the app's own files for upload
+- Releases are tagged again: merging the 0.4.0 release pushed `main` to the GitHub mirror and then stopped,
+  because an annotated tag carries a tagger and the CI container had no git identity
+
 ## [0.4.0] - 2026-11-22
 
 ### Added
@@ -171,7 +184,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README: the GitHub repository is a mirror (development on the author's Gitea); the goals became a list of
   features. F-Droid store texts (English, Japanese) in `fastlane/metadata/android/`
 
-[Unreleased]: https://github.com/naoya0117/paperless-android/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/naoya0117/paperless-android/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/naoya0117/paperless-android/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/naoya0117/paperless-android/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/naoya0117/paperless-android/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/naoya0117/paperless-android/compare/v0.1.1...v0.2.0

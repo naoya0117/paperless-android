@@ -1,0 +1,3 @@
+- Another app can no longer fill in the login screen. The server to sign in to and the user name could be set
+  by whatever app opened this one, so a password or token typed there went to that server
+- A share is taken as content, not as a file path, so a shared item cannot name the app's own files
