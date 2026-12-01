@@ -127,6 +127,8 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(projects.core.testing)
+    testImplementation(libs.hilt.android.testing)
+    kspTest(libs.hilt.compiler)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.androidx.test.core)

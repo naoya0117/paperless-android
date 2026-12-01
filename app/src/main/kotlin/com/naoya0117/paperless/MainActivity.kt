@@ -1,5 +1,6 @@
 package com.naoya0117.paperless
 
+import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -45,6 +46,16 @@ import dagger.hilt.android.AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     /** Files shared to the app and not handled yet. */
     private val sharedFiles = mutableStateOf<List<Uri>>(emptyList())
+
+    /**
+     * Without the intent's extras: the activity is exported, so they are whatever app started it, and they
+     * would otherwise be the view models' saved state (e.g. the login form's server URL and user name).
+     */
+    override val defaultViewModelCreationExtras: CreationExtras
+        get() =
+            MutableCreationExtras(super.defaultViewModelCreationExtras).apply {
+                set(DEFAULT_ARGS_KEY, Bundle())
+            }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,13 +105,17 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * The URIs shared by this intent. Only content the sender grants access to: a file path would be read as this
+ * app, uploading its own files, and sharing one has been an error since Android 7, so no sender sends one.
+ */
 private fun Intent.sharedUris(): List<Uri> =
     when (action) {
         Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java))
         Intent.ACTION_SEND_MULTIPLE ->
             IntentCompat.getParcelableArrayListExtra(this, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
         else -> emptyList()
-    }
+    }.filter { it.scheme == ContentResolver.SCHEME_CONTENT }
 
 @Composable
 private fun App(
